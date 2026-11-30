@@ -2164,11 +2164,15 @@ export const getPublicShop = createServerFn({ method: "GET" })
     const phone = await sessionPhone(sql);
     const { loadShopPage } = await import("@/lib/public-catalog");
     const page = await loadShopPage(data.slug, phone);
-    if (page.shop || !slugHasPhone(data.slug)) return page;
-    const { lookupSlugRedirect } = await import("@/lib/shop-slug");
-    const next = await lookupSlugRedirect(sql, data.slug);
-    if (!next) return page;
-    return { ...page, redirect: next };
+    if (!slugHasPhone(data.slug)) return page;
+    if (phone) {
+      const { ownerPhoneSlug } = await import("@/lib/shop-slug");
+      const next = await ownerPhoneSlug(sql, data.slug, phone);
+      if (next) return { shop: null, indexable: false, redirect: next };
+      const owns = await sql<{ slug: string }>`select slug from souq_shops where slug = ${data.slug} and owner_phone = ${phone} limit 1`;
+      if (owns[0] && page.shop) return { ...page, indexable: false };
+    }
+    return { shop: null, indexable: false };
   });
 
 export const requestAccountDeleteCode = createServerFn({ method: "POST" }).handler(async () => {

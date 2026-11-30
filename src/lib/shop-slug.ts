@@ -82,6 +82,8 @@ async function slugTaken(sql: Queryable, slug: string) {
      select 1 from souq_accounts where shop_slug = $1
      union all
      select 1 from souq_slug_redirects where old_slug = $1
+     union all
+     select 1 from souq_slug_tombstones where slug = $1 and released_at > now()
      limit 1`,
     [slug],
   );
@@ -141,6 +143,29 @@ export async function lookupSlugRedirect(sql: Queryable, slug: string) {
   key = key.toLowerCase();
   if (!slugHasPhone(key)) return "";
   const rows = await sql.query<{ slug: string }>(`select slug from souq_slug_redirects where old_slug = $1`, [key]);
+  const next = rows[0]?.slug ?? "";
+  return next && !slugHasPhone(next) ? next : "";
+}
+
+/** The signed-in owner's current shop, and only theirs. Empty for everyone else. */
+export async function ownerPhoneSlug(sql: Queryable, slug: string, ownerPhone: string) {
+  let key = String(slug ?? "").trim();
+  try {
+    key = decodeURIComponent(key);
+  } catch {
+    /* already decoded */
+  }
+  key = key.toLowerCase();
+  const phone = String(ownerPhone ?? "").trim();
+  if (!slugHasPhone(key) || !phone) return "";
+  const rows = await sql.query<{ slug: string }>(
+    `select s.slug
+     from souq_slug_redirects r
+     join souq_shops s on s.slug = r.slug
+     where r.old_slug = $1 and s.owner_phone = $2
+     limit 1`,
+    [key, phone],
+  );
   const next = rows[0]?.slug ?? "";
   return next && !slugHasPhone(next) ? next : "";
 }

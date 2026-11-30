@@ -48,6 +48,15 @@ function pushMany(bucket: string[], value: unknown) {
   pushUrl(bucket, value);
 }
 
+function retiredShopSlug() {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  let body = "";
+  for (const byte of bytes) body += letters[byte % letters.length];
+  return `deleted-${body}`;
+}
+
 type Refuse = "missing" | "password" | "username" | "otp" | "expired" | "attempts";
 
 /**
@@ -183,6 +192,25 @@ export async function eraseAccountData(sql: Sql, phone: string, whatsapp = ""): 
   const urls = [...new Set(raw.filter((url) => isOwnedMedia(url)))];
 
   if (slug) {
+    const hello = await sql.query<{ id: string }>(
+      `select id from souq_hello_posts where owner_phone = $1 or shop_slug = $2`,
+      [phone, slug],
+    );
+    const helloIds = hello.map((row) => row.id);
+    await sql.query(`delete from souq_reports where target_type = 'shop' and target_id = $1`, [slug]);
+    if (helloIds.length) {
+      await sql.query(`delete from souq_reports where target_id = any($1::text[])`, [helloIds]);
+    }
+    await sql.query(
+      `update souq_orders set shop_slug = $2, address_name = '' where shop_slug = $1`,
+      [slug, retiredShopSlug()],
+    );
+    await sql.query(
+      `insert into souq_slug_tombstones (slug, released_at)
+       values ($1, now() + interval '90 days')
+       on conflict (slug) do update set released_at = excluded.released_at`,
+      [slug],
+    );
     await sql.query(`update souq_shops set hidden = true, updated_at = now() where owner_phone = $1`, [phone]);
   }
   await sql.query(

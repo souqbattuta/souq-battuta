@@ -167,6 +167,16 @@ const PRIVATE_EXACT = new Set([
 
 export function pageRobots(path: string, indexable = true) {
   const clean = path.split("?")[0] || "/";
+  const shop = clean.match(/^\/(?:shop|s)\/([^/]+)/);
+  if (shop) {
+    let slug = shop[1];
+    try {
+      slug = decodeURIComponent(slug);
+    } catch {
+      /* keep the raw segment */
+    }
+    if (slugHasPhone(slug)) return "noindex, nofollow";
+  }
   if (!indexable || isPrivatePath(clean) || !configuredSiteUrl()) return "noindex, nofollow";
   return "index, follow";
 }

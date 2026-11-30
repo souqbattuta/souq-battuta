@@ -1435,12 +1435,13 @@ function ReviewList({ shop }: { shop: Shop }) {
 export { PLANS };
 
 export function MissingShop() {
+  const ar = usePageLang() === "ar";
   return (
     <Shell>
       <main className="px-6 py-16">
-        <h1 className="font-display text-2xl">Stall not found</h1>
+        <h1 className="font-display text-2xl">{ar ? "الدكان غير موجود" : "Stall not found"}</h1>
         <Link to="/home" className="mt-4 inline-block underline">
-          Back home
+          {ar ? "الرجوع للرئيسية" : "Back home"}
         </Link>
       </main>
     </Shell>
