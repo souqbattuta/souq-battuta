@@ -1,27 +1,14 @@
 import { isSellerCategory, normalizePlan, type CategoryId, type Product, type Review, type Shop } from "@/lib/data";
+import { LIVE_GRACE_MS, LIVE_SQL } from "./live-shop-sql.ts";
 import { currentSiteUrl, hasFixedPrice, publicText, renderRobots, shopPath, sitemapLocs, slugHasPhone, xmlEscape } from "@/lib/site";
 
 export { renderRobots, sitemapLocs };
 
+const GRACE_MS = LIVE_GRACE_MS;
+
 type Sql = {
   query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<T[]>;
 };
-
-const GRACE_MS = 5 * 86400000;
-
-const LIVE_SQL = `
-  s.hidden = false
-  and s.name_hold = false
-  and s.demo = false
-  and coalesce(a.data->>'demo', 'false') <> 'true'
-  and s.publishable = true
-  and a.data->>'whatsappPhone' ~ '^\\+9627[789][0-9]{7}$'
-  and (
-    coalesce(nullif(a.data->>'planEnds', '')::bigint, 0) = 0
-    or (a.data->>'planEnds')::bigint > $1
-    or (s.plan <> 'free' and (a.data->>'planEnds')::bigint + $2 > $1)
-  )
-`;
 
 async function sqlClient(): Promise<Sql> {
   const { getSql } = await import("@/lib/db");

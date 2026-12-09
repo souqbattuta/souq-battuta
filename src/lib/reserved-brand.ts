@@ -18,6 +18,39 @@ export function usernameKey(name: unknown) {
   return String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+const DUPLICATE_USERNAME_SQL = `
+  select count(*)::int as n
+  from (
+    select lower(btrim(regexp_replace(coalesce(data->>'username', ''), '\\s+', ' ', 'g'))) as key
+    from souq_accounts
+    where coalesce(btrim(data->>'username'), '') <> ''
+    group by 1
+    having count(*) > 1
+  ) clashes
+`;
+
+type CountSql = {
+  query<T = Record<string, unknown>>(text: string, params?: unknown[]): Promise<T[]>;
+};
+
+/** How many username keys are shared by more than one account. */
+export async function duplicateUsernameCount(sql: CountSql) {
+  const rows = await sql.query<{ n: number }>(DUPLICATE_USERNAME_SQL);
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** Host log when old accounts still share a username. Quiet when there are none. */
+export async function logDuplicateUsernames(sql: CountSql) {
+  try {
+    const n = await duplicateUsernameCount(sql);
+    if (n > 0) console.log(`[souq] duplicate usernames: ${n}`);
+    return n;
+  } catch (error) {
+    console.error("[souq] duplicate username check failed", error);
+    return 0;
+  }
+}
+
 function skeletons(name: string) {
   let raw = name.trim().toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/\u0640/g, "");
   raw = raw

@@ -239,7 +239,6 @@ export async function eraseAccountData(sql: Sql, phone: string, whatsapp = ""): 
   );
   await sql.query(`delete from souq_reports where reporter_phone = $1`, [phone]);
   await sql.query(`delete from souq_buyer_places where owner_phone = $1`, [phone]);
-  await sql.query(`delete from souq_promo_uses where phone = $1`, [phone]);
   await sql.query(`delete from souq_pending where phone = $1`, [phone]);
   await sql.query(`delete from souq_otp where phone = $1 or phone = $2`, [phone, whatsapp || phone]);
   await sql.query(`delete from souq_tokens where phone = $1`, [phone]);

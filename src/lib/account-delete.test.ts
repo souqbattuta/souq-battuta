@@ -312,7 +312,7 @@ test("a buyer can delete, a seller shop 404s, and the other account stays", asyn
     assert.notEqual(customer[0]?.shop_slug, "namo-shop");
     assert.equal((await sql.query(`select id from souq_buyer_places where id = 'place-2'`)).length, 1);
     assert.equal((await sql.query(`select code from souq_promo_uses where phone = '+962790000222'`)).length, 1);
-    assert.equal((await sql.query(`select code from souq_promo_uses where phone = $1`, [buyer])).length, 0);
+    assert.equal((await sql.query(`select code from souq_promo_uses where phone = $1`, [buyer])).length, 1);
     assert.equal((await sql.query(`select id from souq_reports where id = 'rep-other'`)).length, 0);
     assert.equal((await sql.query(`select id from souq_reports where id = 'rep-buyer'`)).length, 0);
     assert.equal(existsSync(`public/media/${kept}`), true);

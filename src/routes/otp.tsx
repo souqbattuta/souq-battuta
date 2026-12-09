@@ -43,7 +43,8 @@ function OtpPage() {
     const res = await completeJoin(otp);
     setLoading(false);
     if (!res.ok) {
-      setError(res.error === "expired" ? t.otpExpired : res.error === "attempts" ? t.otpAttempts : res.error === "promo" ? (ar ? "الرمز الترويجي لم يعد صالحاً." : "That promotional code is no longer valid.") : res.error === "trial" ? (ar ? "هذا الرقم استخدم التجربة المجانية. اختر خطة مدفوعة لفتح الدكان." : "This phone number has already used its free trial. Choose a paid plan to open your shop.") : t.badOtp);
+      const promoFull = res.error === "promo" && "message" in res && res.message === "full";
+      setError(res.error === "expired" ? t.otpExpired : res.error === "attempts" ? t.otpAttempts : promoFull ? (ar ? "هذا الرمز استُخدم بالكامل." : "This code has been fully used.") : res.error === "promo" ? (ar ? "الرمز الترويجي لم يعد صالحاً." : "That promotional code is no longer valid.") : res.error === "trial" ? (ar ? "هذا الرقم استخدم التجربة المجانية. اختر خطة مدفوعة لفتح الدكان." : "This phone number has already used its free trial. Choose a paid plan to open your shop.") : t.badOtp);
       return;
     }
     void navigate({ to: "/welcome" });

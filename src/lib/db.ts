@@ -1,5 +1,5 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
-import { sweepReservedShops } from "./reserved-brand";
+import { sweepReservedShops, logDuplicateUsernames } from "./reserved-brand";
 import { sweepPhoneSlugs } from "./shop-slug";
 
 /** Which database backend is active. */
@@ -106,6 +106,10 @@ async function runPhoneSweep(sql: Sql) {
   }
 }
 
+async function runUsernameCheck(sql: Sql) {
+  await logDuplicateUsernames(sql);
+}
+
 function createNeonSql(): Promise<Sql> {
   globalRef.__pgSqlPromise__ ??= (async () => {
     // Regular Postgres driver: node-postgres (`pg`) — works directly with Neon's
@@ -131,6 +135,7 @@ function createNeonSql(): Promise<Sql> {
     } finally {
       client.release();
     }
+    await runUsernameCheck(sql);
     return sql;
   })().catch((err) => {
     globalRef.__pgSqlPromise__ = undefined;
@@ -201,6 +206,7 @@ async function createPgliteSql(): Promise<Sql> {
   });
   await runBrandSweep(sql);
   await runPhoneSweep(sql);
+  await runUsernameCheck(sql);
   return sql;
 }
 

@@ -2,7 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { PLANS, SELLER_CATEGORY_IDS, SHOP_WHATSAPP, WHATSAPP_REQUIRED, normalizePlan, type Shop } from "@/lib/data";
 import { rankHello } from "@/lib/hello";
-import { checkPromo } from "@/lib/promo-codes";
+import { claimPromoUse, officialPromo, PromoRefuse } from "@/lib/promo-grant";
+import { PENDING_COOKIE, pendingDigest, readGuardedPending, savePendingProfile } from "@/lib/signup-pending";
+import { countPublicView } from "@/lib/shop-views";
 import { allowTestOtp, productionDatabaseMissing } from "@/lib/runtime-flags";
 import { allowDailyCodeSend, resetUnsent, signupUnsent } from "@/lib/otp-limit";
 import { queueOwnedMedia, sweepHelloStorage } from "@/lib/hello-cleanup";
@@ -18,6 +20,7 @@ import { encodeShopPhoto, saveShopPhoto } from "@/lib/object-store";
 import { searchLiveShops } from "@/lib/public-search";
 
 const COOKIE = "souq_session";
+const PENDING_SECONDS = 30 * 60;
 const SESSION_SECONDS = 60 * 60 * 24 * 14;
 const OTP_SECONDS = 60 * 5;
 const MAX_OTP_ATTEMPTS = 5;
@@ -190,6 +193,20 @@ function setSessionCookie(s: Kit, token: string) {
 
 function clearSessionCookie(s: Kit) {
   s.deleteCookie(COOKIE, { path: "/" });
+}
+
+function setPendingCookie(s: Kit, token: string) {
+  s.setCookie(PENDING_COOKIE, token, {
+    httpOnly: true,
+    secure: cookieSecure(),
+    sameSite: "lax",
+    path: "/",
+    maxAge: PENDING_SECONDS,
+  });
+}
+
+function clearPendingCookie(s: Kit) {
+  s.deleteCookie(PENDING_COOKIE, { path: "/" });
 }
 
 async function hitRate(sql: Awaited<ReturnType<typeof db>>, bucket: string, limit: number, windowSeconds: number) {
@@ -368,17 +385,20 @@ export const stageSouqSignup = createServerFn({ method: "POST" })
     const profile = { ...data.profile, phone: data.phone };
     if (namesReserved(profile.username, profile.displayName, profile.shopName)) return { ok: false as const, error: "reserved" as const };
     const passwordHash = await s.hash(data.password, BCRYPT_COST);
+    const token = s.randomBytes(32).toString("hex");
+    const tokenHash = await pendingDigest(token);
     try {
       await tx(async (trx) => {
         await rejectTakenUsername(trx, data.phone, profile.username);
         await trx`
-          insert into souq_pending (phone, password_hash, profile, expires_at)
-          values (${data.phone}, ${passwordHash}, ${JSON.stringify(profile)}::jsonb, now() + interval '30 minutes')
+          insert into souq_pending (phone, password_hash, profile, expires_at, token_hash)
+          values (${data.phone}, ${passwordHash}, ${JSON.stringify(profile)}::jsonb, now() + interval '30 minutes', ${tokenHash})
           on conflict (phone) do update set
             password_hash = excluded.password_hash,
             profile = excluded.profile,
             expires_at = excluded.expires_at,
-            created_at = now()
+            created_at = now(),
+            token_hash = excluded.token_hash
         `;
       });
     } catch (error) {
@@ -386,6 +406,7 @@ export const stageSouqSignup = createServerFn({ method: "POST" })
       console.error("[souq] stage failed", error);
       return { ok: false as const, error: "server" as const };
     }
+    setPendingCookie(s, token);
     return { ok: true as const };
   });
 
@@ -405,12 +426,20 @@ export const setSouqSignupPlan = createServerFn({ method: "POST" })
   )
   .handler(async ({ data: raw }) => {
     const data = { ...raw, phone: canonPhone(raw.phone) };
+    const s = await kit();
     const sql = await db();
-    const rows = await sql<{ profile: Profile }>`
-      select profile from souq_pending where phone = ${data.phone} and expires_at > now()
-    `;
-    const profile = rows[0]?.profile;
-    if (!profile) return { ok: false as const, error: "missing" as const };
+    const ip = clientIp(s);
+    if (!(await hitRate(sql, `ip:plan:${ip}`, 20, 3600))) return { ok: false as const, error: "rate" as const };
+    if (!(await hitRate(sql, `phone:plan:${data.phone}`, 10, 3600))) return { ok: false as const, error: "rate" as const };
+    let cookie: string | undefined;
+    try {
+      cookie = s.getCookie(PENDING_COOKIE);
+    } catch {
+      cookie = undefined;
+    }
+    const gate = await readGuardedPending(sql, data.phone, cookie);
+    if (!gate.ok) return gate;
+    const profile = gate.profile as Profile;
     if (!shopWa(profile.whatsappPhone)) return { ok: false as const, error: "whatsapp" as const, message: WHATSAPP_REQUIRED };
     const nextName = data.shopName || profile.shopName || profile.displayName;
     if (namesReserved(profile.username, profile.displayName, profile.shopName, data.shopName, nextName)) {
@@ -422,11 +451,12 @@ export const setSouqSignupPlan = createServerFn({ method: "POST" })
       const used = await sql<{ phone: string }>`select phone from souq_trial_phones where phone = ${data.phone}`;
       if (used[0]) return { ok: false as const, error: "trial" as const };
     }
+    const official = data.promoCode ? officialPromo(data.promoCode) : undefined;
     const next = {
       ...profile,
       intent: "seller" as const,
       plan: data.plan,
-      promoCode: data.promoCode,
+      promoCode: data.promoCode ? official?.code ?? data.promoCode : data.promoCode,
       categories: data.categories ?? profile.categories,
       displayName: data.shopName || profile.displayName,
       shopName: data.shopName || profile.shopName || profile.displayName,
@@ -436,7 +466,8 @@ export const setSouqSignupPlan = createServerFn({ method: "POST" })
       paymentRef: data.paymentRef,
       pendingPlan: data.paymentStatus === "pending" ? data.plan : undefined,
     };
-    await sql`update souq_pending set profile = ${JSON.stringify(next)}::jsonb where phone = ${data.phone}`;
+    const saved = await savePendingProfile(sql, data.phone, gate.tokenHash, JSON.stringify(next));
+    if (!saved.ok) return saved;
     return { ok: true as const };
   });
 
@@ -543,7 +574,7 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
     let paymentStatus: string | undefined;
     let pendingPlan: string | undefined;
     let billingPeriod: string | undefined;
-    let promoGrant: { code: string; plan: string; months: number } | null = null;
+    let promoTyped = "";
     let wantsTrial = false;
     if (role === "seller") {
       const chosen = profile.pendingPlan || profile.plan;
@@ -554,19 +585,8 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
       paymentStatus = "active";
       billingPeriod = profile.billingPeriod === "yearly" ? "yearly" : "monthly";
       if (profile.promoCode) {
-        const used = await sql<{ code: string }>`select code from souq_promo_uses where code = ${profile.promoCode}`;
-        const promo = checkPromo(profile.promoCode, used.map((row) => ({
-          code: row.code,
-          phone: "",
-          plan: "free" as const,
-          months: 0,
-          at: 0,
-          endsAt: 0,
-        })));
-        if (!promo.ok) return { ok: false as const, error: "promo" as const };
-        plan = promo.promo.plan;
-        planEnds = now + promo.promo.months * 30 * 86400000;
-        promoGrant = { code: promo.promo.code, plan: promo.promo.plan, months: promo.promo.months };
+        if (!officialPromo(profile.promoCode)) return { ok: false as const, error: "promo" as const };
+        promoTyped = profile.promoCode;
       } else if (paid && profile.paymentStatus === "pending") {
         pendingPlan = chosen;
         paymentStatus = "pending";
@@ -617,6 +637,12 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
             err.code = "trial";
             throw err;
           }
+        }
+        if (promoTyped) {
+          const granted = await claimPromoUse(trx, data.phone, promoTyped);
+          plan = granted.plan;
+          planEnds = Date.now() + granted.months * 30 * 86400000;
+          safe.planEnds = planEnds;
         }
         if (role === "seller") {
           const owned = await trx<{ slug: string }>`select slug from souq_shops where owner_phone = ${data.phone} limit 1`;
@@ -671,15 +697,15 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
             on conflict (shop_slug) do nothing
           `;
         }
-        if (promoGrant) {
-          await trx`
-            insert into souq_promo_uses (code, phone, plan, months)
-            values (${promoGrant.code}, ${data.phone}, ${promoGrant.plan}, ${promoGrant.months})
-            on conflict (code, phone) do nothing
-          `;
-        }
       });
     } catch (error) {
+      const promoError = error instanceof PromoRefuse ? error : error instanceof Error && (error as Error & { code?: string }).code === "promo" ? error : null;
+      if (promoError) {
+        const reason = promoError instanceof PromoRefuse ? promoError.reason : (promoError as { reason?: string }).reason;
+        return reason === "full"
+          ? { ok: false as const, error: "promo" as const, message: "full" as const }
+          : { ok: false as const, error: "promo" as const };
+      }
       if (error instanceof Error && (error as Error & { code?: string }).code === "trial") {
         return { ok: false as const, error: "trial" as const };
       }
@@ -689,6 +715,7 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
     }
     await sql`delete from souq_otp where phone = ${data.phone}`;
     await sql`delete from souq_pending where phone = ${data.phone}`;
+    clearPendingCookie(s);
     await openSession(sql, s, data.phone);
     const account = await loadAccount(sql, data.phone);
     return { ok: true as const, account: publicProfile(data.phone, safe, account ?? { role, shop_slug: slug, plan }) };
@@ -1506,13 +1533,10 @@ export const confirmSouqPayment = createServerFn({ method: "POST" })
 export const recordShopView = createServerFn({ method: "POST" })
   .validator(z.object({ slug: z.string().trim().min(2).max(80) }))
   .handler(async ({ data }) => {
+    const s = await kit();
     const sql = await db();
-    await sql`
-      insert into souq_views (shop_slug, views) values (${data.slug}, 1)
-      on conflict (shop_slug) do update set views = souq_views.views + 1
-    `;
-    const rows = await sql<{ views: number }>`select views from souq_views where shop_slug = ${data.slug}`;
-    return { ok: true as const, views: Number(rows[0]?.views ?? 0) };
+    const views = await countPublicView(sql, data.slug, clientIp(s), (bucket, limit, windowSeconds) => hitRate(sql, bucket, limit, windowSeconds));
+    return { ok: true as const, views };
   });
 
 export const saveSouqListing = createServerFn({ method: "POST" })
