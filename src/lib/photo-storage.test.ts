@@ -50,6 +50,11 @@ test("the storage refusal is the bilingual line, and photo caps stay", () => {
   assert.match(fn, /encodeShopPhoto/);
   assert.match(fn, /saveShopPhoto/);
   assert.match(fn, /allowPhotoUpload/);
+  const typeAt = fn.indexOf("image\\/(?:jpeg|png|webp)");
+  const sizeAt = fn.indexOf("5_000_000");
+  const limitAt = fn.indexOf("allowPhotoUpload");
+  const sharpAt = fn.indexOf("encodeShopPhoto");
+  assert.ok(typeAt >= 0 && typeAt < sizeAt && sizeAt < limitAt && limitAt < sharpAt);
   assert.match(fn, /5_000_000/);
   assert.match(fn, /phoneHash: sha256\(s, phone\)/);
   assert.equal(fn.includes("public/media"), false);

@@ -1648,11 +1648,11 @@ async function storeImage(dataUrl: string, kind: "listing" | "hello") {
   if (!match) return { ok: false as const, error: "type" as const };
   const bytes = Buffer.from(match[2], "base64");
   if (bytes.length > 5_000_000) return { ok: false as const, error: "size" as const };
-  const encoded = await encodeShopPhoto(bytes, kind);
-  if (!encoded.ok) return { ok: false as const, error: "type" as const };
   if (!(await allowPhotoUpload((bucket, limit, windowSeconds) => hitRate(sql, bucket, limit, windowSeconds), phone))) {
     return { ok: false as const, error: "rate" as const };
   }
+  const encoded = await encodeShopPhoto(bytes, kind);
+  if (!encoded.ok) return { ok: false as const, error: "type" as const };
   const id = s.randomBytes(8).toString("hex");
   return saveShopPhoto({ kind, phoneHash: sha256(s, phone), id, main: encoded.main, thumb: encoded.thumb });
 }

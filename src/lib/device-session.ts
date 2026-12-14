@@ -1,3 +1,5 @@
+import { clearJoinPending, clearSellerDraft } from "./seller-draft.ts";
+
 /** What this phone may keep in localStorage. Never a map of accounts, orders, or numbers. */
 
 const PHONE_DIGITS = /\d{7,}/;
@@ -133,4 +135,30 @@ export function mergeDeviceSession(
 
 export function deviceMarkKey(key: string) {
   return key === "souq-sync-token" || key.startsWith("souq-places-moved:");
+}
+
+/** Drop an unfinished sign-up and cached photos from this browser. Language stays. */
+export function wipeDeviceLeftovers() {
+  clearSellerDraft();
+  clearJoinPending();
+  try {
+    const drop: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && (key.startsWith("souq-src:") || key.startsWith("souq-frame:"))) drop.push(key);
+    }
+    for (const key of drop) localStorage.removeItem(key);
+  } catch {
+    /* private mode */
+  }
+  try {
+    if (typeof indexedDB === "undefined") return;
+    const req = indexedDB.deleteDatabase("souq-images");
+    if (req) {
+      req.onerror = () => undefined;
+      req.onblocked = () => undefined;
+    }
+  } catch {
+    /* private mode */
+  }
 }

@@ -64,7 +64,31 @@ function dropRaw(key: string) {
   }
 }
 
+function storedPhone(key: string) {
+  try {
+    const raw = readRaw(key);
+    if (!raw) return "";
+    const data = JSON.parse(raw) as { phone?: unknown };
+    return typeof data.phone === "string" ? data.phone.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+/** A different number on this device must not keep the previous sign-up. */
+function dropOtherSignup(phone: string) {
+  const next = phone.trim();
+  if (!next) return;
+  const draftPhone = storedPhone(KEY);
+  const pendingPhone = storedPhone(PENDING_KEY);
+  if ((draftPhone && draftPhone !== next) || (pendingPhone && pendingPhone !== next)) {
+    clearSellerDraft();
+    clearJoinPending();
+  }
+}
+
 export function saveSellerDraft(draft: SellerDraft) {
+  dropOtherSignup(draft.phone);
   writeRaw(KEY, JSON.stringify(draft));
 }
 
@@ -88,6 +112,7 @@ export function clearSellerDraft() {
 export function saveJoinPending(pending: Record<string, unknown>) {
   const copy = { ...pending };
   delete copy.password;
+  if (typeof copy.phone === "string") dropOtherSignup(copy.phone);
   writeRaw(PENDING_KEY, JSON.stringify(copy));
 }
 

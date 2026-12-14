@@ -11,6 +11,7 @@ import { OptImg } from "@/components/opt-img";
 import { LocationPicker } from "@/components/location-picker";
 import { SavePlaceSheet } from "@/components/place-picker";
 import { keepLang } from "@/lib/site";
+import { wipeDeviceLeftovers } from "@/lib/device-session";
 
 function shopName(shop: Shop, ar: boolean) {
   return ar ? shop.nameAr : shop.name;
@@ -876,6 +877,7 @@ function DeleteAccount() {
       } catch {
         /* the home page still loads */
       }
+      wipeDeviceLeftovers();
       signOut();
       void navigate({ to: "/home" });
     } catch {

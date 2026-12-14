@@ -14,7 +14,7 @@ export type SocialNetwork = any;
 export type StallSocial = any;
 export type SellerListing = any;
 import { claimSouq, deleteHelloPost, deleteMyPlace, deleteSouqListing, deleteSouqReview, editHello, helloQuota, listHello, listMyPlaces, listPublicShops, patchSouqOrder, placeSouqOrder, publishHello, recordShopView, reportTarget, repostHello as repostHelloServer, saveMyPlace, saveSouqListing, saveSouqReview, sendSouqOtp, setSouqListingHidden, setSouqSignupPlan, signOutSouq, stageSouqSignup, submitSouqPayment, syncSouqAlgo, uploadListingImage, verifySouqOtp } from "@/lib/souq-sync";
-import { deviceMarkKey, mergeDeviceSession, persistedSession, scrubStoredSession } from "./device-session";
+import { deviceMarkKey, mergeDeviceSession, persistedSession, scrubStoredSession, wipeDeviceLeftovers } from "./device-session";
 import { freePhotoQuota, offloadImages } from "./image-store";
 import { PLANS, SHOPS, SHOP_WHATSAPP, WHATSAPP_REQUIRED, isCategoryId, normalizePlan, type CategoryId, type PlanId, type Shop } from "./data";
 import { checkPromo, PROMO_CODES } from "./promo-codes";
@@ -892,6 +892,7 @@ const useSession = create<any>()(
           return { ok: false, error: "password" };
         }
         if (!remote.ok) return remote;
+        wipeDeviceLeftovers();
         const account: any = { ...remote.account, usernameHistory: remote.account.usernameHistory ?? [] };
         delete account.password;
         live.user = true;
@@ -911,11 +912,13 @@ const useSession = create<any>()(
         live.user = true;
         const next = blankPrivate(get().lang === "ar" ? "ar" : "en");
         wipeDeviceMarks();
+        wipeDeviceLeftovers();
         writeDeviceSession(next);
         set(next);
       },
       signOut: () => {
         void signOutSouq();
+        wipeDeviceLeftovers();
         get().dropSharedAccount();
       },
       updateProfile: (patch: any) => {
