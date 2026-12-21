@@ -74,6 +74,7 @@ function toProduct(row: { id: string; name: string; price: string | number | nul
     groupAr: typeof body.groupAr === "string" ? body.groupAr : undefined,
     paused: body.paused === true,
     hideReason: body.hideReason === "unavailable" || body.hideReason === "stock" || body.hideReason === "sold" ? body.hideReason : undefined,
+    ...(typeof body.chart === "string" && body.chart.trim() ? { chart: body.chart.trim() } : {}),
   };
 }
 

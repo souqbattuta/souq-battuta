@@ -18,11 +18,29 @@ import { Shell } from "@/components/site-header";
 import { usePageLang } from "@/lib/page-lang";
 import { shopShareUrl } from "@/lib/shop-slug";
 import { socialHost } from "@/lib/social-links";
+import { shopItemHit } from "@/lib/shop-search";
 
 function optionNote(option: { reason?: "unavailable" | "stock" | "sold"; back?: string }, ar: boolean) {
   const reason = { unavailable: ["Unavailable", "غير متاح"], stock: ["Out of stock", "نفدت الكمية"], sold: ["Sold out", "تم البيع"] }[option.reason ?? "sold"];
   const when = option.back === "soon" ? (ar ? "ترقبوا" : "Stay tuned") : option.back ? (ar ? `يرجع ${option.back}` : `Back ${option.back}`) : "";
   return `${ar ? reason[1] : reason[0]}${when ? ` · ${when}` : ""}`;
+}
+
+type StallShot = {
+  src?: string;
+  images?: string[];
+  index?: number;
+  title: string;
+  text?: string;
+  label?: string;
+  chart?: string;
+};
+
+function chartImageSrc(chart: string | undefined) {
+  const value = chart?.trim() ?? "";
+  if (!value) return "";
+  if (value.startsWith("data:image/") || value.startsWith("/") || value.startsWith("https://") || value.startsWith("http://")) return value;
+  return "";
 }
 
 function useShopChrome(shop: Shop, focusId?: string) {
@@ -41,7 +59,7 @@ function useShopChrome(shop: Shop, focusId?: string) {
   const [reportOn, setReportOn] = useState(false);
   const focus = focusId ? shop.products.find((product) => product.id === focusId) : undefined;
   const focusName = focus ? (lang === "ar" ? focus.nameAr || focus.name : focus.name) : "";
-  const [shot, setShot] = useState<{ src?: string; images?: string[]; index?: number; title: string; text?: string; label?: string } | null>(
+  const [shot, setShot] = useState<StallShot | null>(
     focus
       ? {
           images: focus.images,
@@ -49,6 +67,7 @@ function useShopChrome(shop: Shop, focusId?: string) {
           title: focusName,
           text: `${priceLabel(focus, lang)}\n${lang === "ar" ? focus.descAr || focus.desc : focus.desc}`,
           label: focusName,
+          ...(focus.chart ? { chart: focus.chart } : {}),
         }
       : null,
   );
@@ -499,7 +518,7 @@ function PhotoFrame({
   shot,
   onClose,
 }: {
-  shot: { src?: string; images?: string[]; index?: number; title: string; text?: string; label?: string } | null;
+  shot: StallShot | null;
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -508,8 +527,12 @@ function PhotoFrame({
   close.current = onClose;
   const images = shot?.images?.length ? shot.images : shot?.src ? [shot.src] : [];
   const [index, setIndex] = useState(shot?.index ?? 0);
+  const [chartOn, setChartOn] = useState(false);
   const open = Boolean(shot);
-  useEffect(() => setIndex(shot?.index ?? 0), [shot]);
+  useEffect(() => {
+    setIndex(shot?.index ?? 0);
+    setChartOn(false);
+  }, [shot]);
   useEffect(() => {
     if (!open) return;
     restore.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -527,21 +550,29 @@ function PhotoFrame({
     };
   }, [open]);
   if (!shot) return null;
-  const n = images.length;
-  const src = images[index] ?? images[0];
+  const chartSrc = chartImageSrc(shot.chart);
+  const showChartText = Boolean(chartOn && shot.chart && !chartSrc);
+  const src = chartOn && chartSrc ? chartSrc : (images[index] ?? images[0]);
   const label = shot.label || photoControlName("en", shot.title);
+  const chartButton = shot.chart ? (
+    <button type="button" className="stall-chart-btn" onClick={() => setChartOn((value) => !value)}>
+      Size chart · جدول المقاسات
+    </button>
+  ) : null;
   if (!src) {
     return (
       <article className="mx-auto w-full max-w-3xl px-4 py-6 text-start">
         <h2 className="font-display text-3xl text-ink">{shot.title}</h2>
         {shot.text && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{shot.text}</p>}
+        {showChartText && <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-ink">{shot.chart}</p>}
+        {chartButton}
       </article>
     );
   }
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/70 p-4" onClick={onClose}>
       <div
-        className="relative w-full max-w-3xl overflow-hidden rounded-xl bg-paper shadow-md"
+        className="relative max-h-[100dvh] w-full max-w-3xl overflow-y-auto rounded-xl bg-paper shadow-md"
         role="dialog"
         aria-modal="true"
         aria-label={label}
@@ -549,21 +580,25 @@ function PhotoFrame({
       >
         <div className="flex items-center justify-between px-3 pt-2">
           <p className="text-xs text-mute">
-            {index + 1} / {n}
+            {chartOn ? "" : `${index + 1} / ${images.length}`}
           </p>
           <button type="button" ref={closeRef} onClick={onClose} className="photo-open size-11 text-xl" aria-label="Close">
             ×
           </button>
         </div>
         <div className="relative">
-          <OptImg src={src} alt={shot.title} width={800} height={800} eager className="max-h-[70vh] w-full bg-cream object-contain" />
-          {n > 1 && (
+          {showChartText ? (
+            <p className="max-h-[70vh] overflow-y-auto whitespace-pre-wrap p-4 text-sm leading-relaxed text-ink">{shot.chart}</p>
+          ) : (
+            <OptImg src={src} alt={shot.title} width={800} height={800} eager className="max-h-[70vh] w-full bg-cream object-contain" />
+          )}
+          {!chartOn && images.length > 1 && (
             <>
               <button
                 type="button"
                 className="photo-open absolute start-3 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-cream text-xl text-ink shadow-md"
                 aria-label="Previous photo"
-                onClick={() => setIndex((index + n - 1) % n)}
+                onClick={() => setIndex((index + images.length - 1) % images.length)}
               >
                 ‹
               </button>
@@ -571,7 +606,7 @@ function PhotoFrame({
                 type="button"
                 className="photo-open absolute end-3 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-cream text-xl text-ink shadow-md"
                 aria-label="Next photo"
-                onClick={() => setIndex((index + 1) % n)}
+                onClick={() => setIndex((index + 1) % images.length)}
               >
                 ›
               </button>
@@ -581,6 +616,7 @@ function PhotoFrame({
         <div className="p-4">
           <h3 className="font-display text-2xl text-ink">{shot.title}</h3>
           {shot.text && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{shot.text}</p>}
+          {chartButton}
         </div>
       </div>
     </div>
@@ -669,6 +705,7 @@ function PublicStall({ shop, focusId }: { shop: Shop; focusId?: string }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<"menu" | "inquire" | "reviews" | "hello" | "top">("menu");
   const [sectionKey, setSectionKey] = useState("");
+  const [itemQuery, setItemQuery] = useState("");
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [chosen, setChosen] = useState<Record<string, number[]>>({});
@@ -685,7 +722,11 @@ function PublicStall({ shop, focusId }: { shop: Shop; focusId?: string }) {
   const catLabel = shop.offAisle || !cat || cat.id === "all" ? "" : ar ? cat.ar : cat.en;
   const posts = Object.values(accounts as Record<string, { helloPosts?: HelloPost[]; role?: string; follows?: string[] }>).flatMap((account) => account.helloPosts ?? []).filter((post) => post.shopSlug === shop.slug && helloLive(post));
   const video = shop.plan === "premium" ? (shop as Shop & { profileVideo?: string }).profileVideo : undefined;
-  const sections = useMemo(() => menuGroups(shop.products).filter((group) => group.items.length > 0), [shop.products]);
+  const itemSearch = shop.plan === "premium" ? itemQuery : "";
+  const sections = useMemo(() => {
+    const list = itemSearch.trim() ? shop.products.filter((product) => shopItemHit(product, itemSearch)) : shop.products;
+    return menuGroups(list).filter((group) => group.items.length > 0);
+  }, [shop.products, itemSearch]);
   const shown = sectionKey ? sections.filter((group) => group.key === sectionKey) : sections;
   const visible = shop.products.filter((product) => !product.paused && !product.hideReason);
   const topProduct = visible.find((product) => product.id === tops[0]?.id) ?? visible[0];
@@ -716,6 +757,7 @@ function PublicStall({ shop, focusId }: { shop: Shop; focusId?: string }) {
     setChosen({});
     setDraft(null);
     setPreview(false);
+    setItemQuery("");
   }, [shop.slug]);
   useEffect(() => {
     let stop = false;
@@ -874,8 +916,25 @@ function PublicStall({ shop, focusId }: { shop: Shop; focusId?: string }) {
             {t.orderInquireNow}
           </button>
         </div>
+        {shop.plan === "premium" && (
+          <label className="stall-item-search">
+            <span className="sr-only">Search this shop · دوّر بالدكان</span>
+            <input
+              type="search"
+              value={itemQuery}
+              onChange={(event) => {
+                setItemQuery(event.target.value);
+                setSectionKey("");
+              }}
+              placeholder="Search this shop · دوّر بالدكان"
+              dir="auto"
+            />
+          </label>
+        )}
         <SectionTabs groups={sections} active={sectionKey} onPick={setSectionKey} lang={ui.lang} />
-        {tab !== "inquire" ? (
+        {shop.plan === "premium" && itemQuery.trim() && shown.length === 0 ? (
+          <p className="stall-item-empty">{ar ? "ما في أصناف مطابقة." : "No items match."}</p>
+        ) : tab !== "inquire" ? (
           <div className="stall-grid">
             {shop.products.length === 0 && <NewOnSouq lang={ui.lang} />}
             {shown.flatMap((group) => group.items).map((product) => {

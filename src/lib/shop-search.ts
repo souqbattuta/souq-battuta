@@ -30,6 +30,16 @@ export function productMatches(product: SearchableProduct, query: string) {
   return tokens.every((token) => synonymForms(token).some((form) => bag.has(form)));
 }
 
+/** Partial match for the Premium in-shop box. Not whole-word — productMatches stays as it is. */
+export function shopItemHit(product: SearchableProduct, query: string) {
+  const needle = foldText(query);
+  if (!needle) return true;
+  const hay = foldText(
+    `${product.name} ${product.nameAr} ${product.desc} ${product.descAr} ${product.group ?? ""} ${product.groupAr ?? ""}`,
+  );
+  return hay.includes(needle);
+}
+
 export function sectionsWithMatches<T extends SearchableProduct, S extends { items: T[] }>(sections: S[], query: string) {
   return sections
     .map((section) => ({ ...section, items: section.items.filter((item) => productMatches(item, query)) }))
