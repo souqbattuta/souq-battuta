@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useSession } from "@/lib/session";
 import { usePageLang } from "@/lib/page-lang";
@@ -43,6 +43,33 @@ export function SiteHeader({
   const markNoteRead = useSession((s) => s.markNoteRead);
   const [notesOpen, setNotesOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const phoneAvatarRef = useRef<HTMLButtonElement>(null);
+  const phoneMenuRef = useRef<HTMLDivElement>(null);
+  const path = useRouterState({ select: (state) => state.location.href });
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [path]);
+  useEffect(() => {
+    const menu = phoneMenuRef.current;
+    const button = phoneAvatarRef.current;
+    if (!menuOpen || !menu || !button || button.offsetParent == null) return;
+    menu.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+    }
+    function onPointer(event: PointerEvent) {
+      const target = event.target as Node;
+      if (menu?.contains(target) || button?.contains(target)) return;
+      setMenuOpen(false);
+    }
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+      button.focus();
+    };
+  }, [menuOpen]);
   const alerts =
     user?.role === "seller"
       ? buildSellerAlerts({
@@ -83,9 +110,61 @@ export function SiteHeader({
               {lang === "ar" ? "English" : "العربية"}
             </button>
             {user ? (
-              <Link to={user.role === "seller" ? "/seller" : "/account"} search={user.role === "seller" ? { item: "", tab: "analytics", order: "", note: "" } : { tab: "", note: "" }} aria-label={t.account}>
-                <img src={avatar} alt="" />
-              </Link>
+              <div className="phone-avatar-wrap">
+                <button
+                  type="button"
+                  className="phone-avatar"
+                  ref={phoneAvatarRef}
+                  aria-label={t.account}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  onClick={() => {
+                    setNotesOpen(false);
+                    setMenuOpen((open) => !open);
+                  }}
+                >
+                  <img src={avatar} alt="" />
+                </button>
+                {menuOpen && (
+                  <div className="banner-menu phone-avatar-menu" role="menu" ref={phoneMenuRef}>
+                    {user.role === "seller" ? (
+                      <>
+                        <Link to="/seller" search={{ item: "", tab: "analytics", order: "", note: "" }} role="menuitem" onClick={() => setMenuOpen(false)}>
+                          <span>My shop</span>
+                          <span className="font-arabic">دكاني</span>
+                        </Link>
+                        <Link to="/seller" search={{ item: "", tab: "orders", order: "", note: "" }} role="menuitem" onClick={() => setMenuOpen(false)}>
+                          <span>Orders</span>
+                          <span className="font-arabic">الطلبات</span>
+                        </Link>
+                      </>
+                    ) : (
+                      <>
+                        <Link to="/account" search={{ tab: "", note: "" }} role="menuitem" onClick={() => setMenuOpen(false)}>
+                          <span>Profile</span>
+                          <span className="font-arabic">الملف</span>
+                        </Link>
+                        <Link to="/account" search={{ tab: "inbox", note: "" }} role="menuitem" onClick={() => setMenuOpen(false)}>
+                          <span>Inbox</span>
+                          <span className="font-arabic">الوارد</span>
+                        </Link>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        signOut();
+                        void navigate({ to: "/" });
+                      }}
+                    >
+                      <span>Log out</span>
+                      <span className="font-arabic">خروج</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             ) : (
               <Link to="/sign-in" search={{ next: "/home" }}>{lang === "ar" ? "دخول" : "Log in"}</Link>
             )}

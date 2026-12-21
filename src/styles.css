@@ -452,6 +452,14 @@ body.picker-open .buyer-tabs{display:none}
 .aisle-more{min-height:44px;align-items:center;margin-top:.35rem;font-weight:700;text-decoration:underline;text-underline-offset:3px;display:inline-flex}
 .aisle-note{max-width:40rem;margin:1.15rem 1.25rem 0;font-size:.9rem;line-height:1.45}
 
+@media (max-width:760px){
+  .site-banner-slot{z-index:50}
+  .phone-avatar-wrap{position:relative}
+  .phone-avatar{background:transparent;border:0;padding:0;min-width:44px;justify-content:center}
+  .phone-avatar-menu.banner-menu{z-index:60;right:auto;left:auto;inset-inline-end:0;display:flex;min-width:9.5rem;max-width:calc(100vw - 1.6rem)}
+  .phone-avatar-menu a,.phone-avatar-menu button{min-height:44px}
+}
+
 
 
 

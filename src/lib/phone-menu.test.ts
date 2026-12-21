@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+test("the phone avatar opens a menu, and the desktop menu stays as it was", () => {
+  const header = readFileSync(new URL("../components/site-header.tsx", import.meta.url), "utf8");
+  const phoneAt = header.indexOf("phone-avatar-wrap");
+  const deskAt = header.indexOf('<div className="banner-menu" role="menu">');
+  assert.ok(phoneAt > 0 && deskAt > phoneAt);
+  const phone = header.slice(phoneAt, deskAt);
+  const desk = header.slice(deskAt, header.indexOf('className="banner-lang"'));
+  assert.match(phone, /aria-haspopup="menu"/);
+  assert.match(phone, /aria-expanded=\{menuOpen\}/);
+  assert.match(phone, /My shop/);
+  assert.match(phone, /دكاني/);
+  assert.match(phone, /Orders/);
+  assert.match(phone, /الطلبات/);
+  assert.match(phone, /tab: "orders"/);
+  assert.match(phone, /Profile/);
+  assert.match(phone, /الملف/);
+  assert.match(phone, /Inbox/);
+  assert.match(phone, /الوارد/);
+  assert.match(phone, /Log out/);
+  assert.match(phone, /خروج/);
+  assert.match(phone, /navigate\(\{ to: "\/" \}\)/);
+  assert.match(desk, /onClick=\{\(\) => signOut\(\)\}/);
+  assert.match(desk, /Logout/);
+  assert.equal(desk.includes("Log out"), false);
+  assert.equal(desk.includes("Orders"), false);
+  assert.match(desk, /tab: "orders"/);
+});
