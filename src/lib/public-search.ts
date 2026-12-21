@@ -1,6 +1,7 @@
 import { AMMAN_AREAS } from "./near.ts";
 import { planTie } from "./plan-tie.ts";
 import { categorySearchText, hasWord } from "./shelves.ts";
+import { slugHasPhone } from "./site.ts";
 import { queryTokens } from "./synonyms.ts";
 
 export const SEARCH_CAP = 50;
@@ -185,8 +186,9 @@ export async function searchLiveShops(
       where ${LIVE_WHERE}`,
     [nowMs, 5 * 86400000],
   );
-  if (!rows.length) return [];
-  const slugs = rows.map((row) => row.slug);
+  const live = rows.filter((row) => !slugHasPhone(row.slug));
+  if (!live.length) return [];
+  const slugs = live.map((row) => row.slug);
   const marks = slugs.map((_, index) => `$${index + 1}`).join(", ");
   const listings = await sql.query<ListingRow>(
     `select id, shop_slug, name, price, image_url, thumb_url, images, body
@@ -210,7 +212,7 @@ export async function searchLiveShops(
     list.push(item);
     byShop.set(item.shop_slug, list);
   }
-  const hits = rows.map((row) => {
+  const hits = live.map((row) => {
     const words = asStrings(row.keywords);
     const items = byShop.get(row.slug) ?? [];
     const fields: Field[] = [];

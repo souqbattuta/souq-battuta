@@ -13,9 +13,10 @@ import { HelloComposer } from "@/components/hello-board";
 import { OptImg } from "@/components/opt-img";
 import { PaymentDialog, type PaymentChoice } from "@/components/payment-dialog";
 import { builtInKeywords } from "@/lib/shelves";
-import { confirmWhatsappChange, listShopOrders, orderReplyLink, patchSouqOrder, requestWhatsappChange } from "@/lib/souq-sync";
+import { confirmWhatsappChange, ensureShopSlug, listShopOrders, orderReplyLink, patchSouqOrder, requestWhatsappChange } from "@/lib/souq-sync";
 import type { ShopOrder, ShopOrderStatus } from "@/lib/shop-orders";
-import { absoluteUrl, keepLang } from "@/lib/site";
+import { shopShareUrl, usableShopSlug } from "@/lib/shop-slug";
+import { keepLang } from "@/lib/site";
 
 type DeskTab = "edit" | "analytics" | "orders" | "inbox" | "reviews" | "notes" | "promos" | "hello";
 type DraftOption = { en: string; ar: string; extra: string; off: boolean; reason: "" | "unavailable" | "stock" | "sold"; back: string };
@@ -108,6 +109,9 @@ function SellerDesk() {
   const [aboutReady, setAboutReady] = useState(false);
   const [noteKind, setNoteKind] = useState<"reviews" | "orders" | "views">("orders");
   const [shopOrders, setShopOrders] = useState<ShopOrder[]>([]);
+  const knownShare = usableShopSlug(user?.shopSlug);
+  const [shareSlug, setShareSlug] = useState(knownShare);
+  const [shareFocus, setShareFocus] = useState(0);
   const shopOrdersRef = useRef<ShopOrder[]>([]);
   shopOrdersRef.current = shopOrders;
 
@@ -129,6 +133,36 @@ function SellerDesk() {
       stop = true;
     };
   }, [tabFromUrl, user?.role, user?.phone]);
+
+  useEffect(() => {
+    if (user?.role !== "seller" || !user.phone) return;
+    const hint = usableShopSlug(user.shopSlug);
+    if (hint) setShareSlug(hint);
+    let stop = false;
+    void ensureShopSlug()
+      .then((res) => {
+        if (stop) return;
+        const next = res.ok ? usableShopSlug(res.slug) : "";
+        if (!next) return;
+        setShareSlug(next);
+        const state = useSession.getState() as {
+          user?: { phone?: string; shopSlug?: string } | null;
+          accounts: Record<string, { shopSlug?: string }>;
+        };
+        if (state.user?.shopSlug === next) return;
+        const phone = state.user?.phone;
+        useSession.setState({
+          user: state.user ? { ...state.user, shopSlug: next } : state.user,
+          ...(phone ? { accounts: { ...state.accounts, [phone]: { ...(state.accounts[phone] ?? {}), shopSlug: next } } } : {}),
+        });
+      })
+      .catch(() => {
+        /* keep the setup line until a real name address exists */
+      });
+    return () => {
+      stop = true;
+    };
+  }, [user?.phone, user?.role, user?.shopSlug]);
 
   async function setOrderStatus(id: string, status: ShopOrderStatus) {
     const prev = shopOrdersRef.current;
@@ -412,9 +446,15 @@ function SellerDesk() {
               <button type="button" className="inline-flex h-11 items-center rounded-md border border-ink px-4 text-sm font-semibold" onClick={() => (planId === "free" || planId === "pro" ? void navigate({ to: "/sell" }) : setPayOpen(true))}>
                 {planId === "pro" ? (ar ? "اختر خطة للتجديد" : "Pick a plan to renew") : ar ? "جدّد الآن" : "Renew now"}
               </button>
-              <Link to="/shop/$slug" params={{ slug: profileSlug }} className="inline-flex h-11 items-center rounded-md border border-line px-4 text-sm font-semibold">
-                {ar ? "شوف الملف" : "View profile"}
-              </Link>
+              {shareSlug ? (
+                <Link to="/shop/$slug" params={{ slug: shareSlug }} className="inline-flex h-11 items-center rounded-md border border-line px-4 text-sm font-semibold">
+                  {ar ? "شوف الملف" : "View profile"}
+                </Link>
+              ) : (
+                <span className="inline-flex h-11 items-center rounded-md border border-line px-4 text-sm font-semibold text-mute">
+                  {ar ? "شوف الملف" : "View profile"}
+                </span>
+              )}
             </div>
           </div>
           <UpgradeCode ar={ar} />
@@ -449,7 +489,7 @@ function SellerDesk() {
         {tab !== "edit" && (
           <>
             <div className="mt-4">
-              <StallShare slug={profileSlug} planId={planId} ar={ar} />
+              <StallShare slug={shareSlug} shopName={user.displayName || user.shopName || user.username || ""} planId={planId} ar={ar} focusToken={shareFocus} />
             </div>
             <div className="desk-tabs mt-3 flex gap-1 overflow-x-auto rounded-xl bg-sand p-1" role="tablist">
             {workTabs.map((entry) => (
@@ -986,7 +1026,7 @@ function SellerDesk() {
             <button type="button" onClick={() => { setMoreOpen(false); if (planId === "premium" || planId === "pro") chooseTab("promos"); }}>{ar ? "العروض" : "Promotions"}</button>
             {(planId !== "premium" && planId !== "pro") && <p className="phone-more-note">{ar ? "العروض تُفتح مع خطة أعلى." : "Promotions open on a higher plan."}</p>}
             <Link to="/sell" onClick={() => setMoreOpen(false)}>{ar ? "خطتي والترقية" : "My plan & upgrade"}</Link>
-            <button type="button" onClick={() => { const url = absoluteUrl(`/shop/${profileSlug}`); void navigator.clipboard?.writeText(url); setMoreOpen(false); }}>{ar ? "رابط الدكان" : "Shop link & QR code"}</button>
+            <button type="button" onClick={() => { setMoreOpen(false); if (tab === "edit") chooseTab("analytics"); setShareFocus((n) => n + 1); }}>Shop link · رابط الدكان</button>
             <label className="phone-more-note flex items-start gap-2">
               <input type="checkbox" className="mt-1 size-5 shrink-0" checked={account?.googleShopping !== false} onChange={(event) => setStall({ googleShopping: event.target.checked })} />
               <span>Show my items on Google Shopping · اعرض منتجاتي على جوجل للتسوق</span>
@@ -2381,15 +2421,16 @@ function monthsWord(count: number, ar: boolean) {
   return "٣ أشهر مجاناً";
 }
 
-function StallShare({ slug, planId, ar }: { slug: string; planId: PlanId; ar: boolean }) {
+function StallShare({ slug, shopName, planId, ar, focusToken }: { slug: string; shopName: string; planId: PlanId; ar: boolean; focusToken: number }) {
   const accounts = useSession((s) => s.accounts);
   const user = useSession((s) => s.user);
   const code = user?.sellerCode ?? "";
   const ensureSellerCode = useSession((s) => s.ensureSellerCode);
-  const linkRef = useRef<HTMLInputElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
   const [copied, setCopied] = useState<"" | "link" | "code">("");
   const paid = planId !== "free";
-  const path = `/shop/${slug}`;
+  const url = shopShareUrl(slug);
   const used = countCodeUses(accounts, code);
   const standing = campaignStanding(used);
 
@@ -2397,70 +2438,64 @@ function StallShare({ slug, planId, ar }: { slug: string; planId: PlanId; ar: bo
     if (paid) ensureSellerCode();
   }, [ensureSellerCode, paid]);
 
+  useEffect(() => {
+    if (!focusToken) return;
+    cardRef.current?.scrollIntoView({ block: "center" });
+    copyRef.current?.focus();
+  }, [focusToken, url]);
+
   function write(text: string, which: "link" | "code") {
-    const field = which === "link" ? linkRef.current : null;
-    if (field) {
-      field.focus();
-      field.select();
-      field.setSelectionRange(0, text.length);
-    }
+    if (!text) return;
     let ok = false;
+    const node = document.createElement("textarea");
+    node.value = text;
+    node.readOnly = true;
+    node.style.position = "fixed";
+    node.style.top = "0";
+    node.style.left = "0";
+    node.style.fontSize = "16px";
+    document.body.appendChild(node);
+    node.focus();
+    node.select();
     try {
       ok = document.execCommand("copy");
     } catch {
       ok = false;
     }
-    if (!ok) {
-      const node = document.createElement("textarea");
-      node.value = text;
-      node.readOnly = true;
-      node.style.position = "fixed";
-      node.style.top = "0";
-      node.style.left = "0";
-      node.style.fontSize = "16px";
-      document.body.appendChild(node);
-      node.focus();
-      node.select();
-      try {
-        ok = document.execCommand("copy");
-      } catch {
-        ok = false;
-      }
-      node.remove();
-    }
+    node.remove();
     if (!ok) void navigator.clipboard?.writeText(text);
     setCopied(which);
     window.setTimeout(() => setCopied(""), 1600);
   }
 
   function shareLink() {
+    if (!url) return;
     if (typeof navigator.share === "function") {
-      void navigator.share({ title: "Souq Battuta", text: path }).catch(() => write(path, "link"));
+      void navigator.share({ title: shopName, url }).catch(() => write(url, "link"));
       return;
     }
-    write(path, "link");
+    write(url, "link");
   }
 
   return (
-    <div className={`grid items-stretch gap-3 ${paid ? "lg:grid-cols-2" : ""}`}>
+    <div ref={cardRef} id="shop-share" className={`grid items-stretch gap-3 ${paid ? "lg:grid-cols-2" : ""}`}>
       <div className="flex flex-col justify-between rounded-2xl border border-line bg-white p-4">
         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-mute">{ar ? "رابط الدكان" : "Share link"}</p>
-        <div className="mt-3 flex gap-2">
-          <input
-            ref={linkRef}
-            readOnly
-            value={path}
-            aria-label={ar ? "رابط الدكان" : "Share link"}
-            onFocus={(event) => event.currentTarget.select()}
-            className="h-11 min-w-0 flex-1 rounded-md border border-line bg-cream px-3 font-display text-lg text-ink"
-          />
-          <button type="button" onClick={() => write(path, "link")} className="h-11 shrink-0 rounded-full bg-ink px-4 text-sm font-semibold text-cream hover:bg-[#152648]">
-            {copied === "link" ? (ar ? "تم النسخ" : "Copied") : ar ? "انسخ" : "Copy"}
-          </button>
-          <button type="button" onClick={shareLink} className="h-11 shrink-0 rounded-full border border-ink px-4 text-sm font-semibold hover:bg-ink hover:text-cream">
-            {ar ? "شارك" : "Share"}
-          </button>
-        </div>
+        {url ? (
+          <>
+            <p dir="ltr" className="shop-share-url">{url}</p>
+            <div className="shop-share-actions">
+              <button ref={copyRef} type="button" onClick={() => write(url, "link")} className="h-11 min-w-0 flex-1 rounded-full bg-ink px-4 text-sm font-semibold text-cream hover:bg-[#152648]">
+                {copied === "link" ? (ar ? "تم النسخ" : "Copied") : ar ? "انسخ" : "Copy"}
+              </button>
+              <button type="button" onClick={shareLink} className="h-11 min-w-0 flex-1 rounded-full border border-ink px-4 text-sm font-semibold hover:bg-ink hover:text-cream">
+                {ar ? "شارك" : "Share"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="mt-3 text-sm text-ink">{ar ? "رابط دكانك قيد التجهيز" : "Your shop link is being set up"}</p>
+        )}
         <p className="mt-2 text-sm text-mute">
           {ar ? "أضفه على حساباتك." : "Add it to your socials."}
         </p>

@@ -1,5 +1,5 @@
 import { isReservedBrand } from "./reserved-brand.ts";
-import { slugHasPhone } from "./site.ts";
+import { absoluteUrl, shopPath, slugHasPhone } from "./site.ts";
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 
@@ -12,6 +12,13 @@ export function usableShopSlug(slug: unknown) {
   const text = String(slug ?? "").trim();
   if (!text || slugHasPhone(text)) return "";
   return text;
+}
+
+/** Full shop address, or empty when the slug is missing or still a phone. */
+export function shopShareUrl(slug: unknown) {
+  const safe = usableShopSlug(slug);
+  if (!safe) return "";
+  return absoluteUrl(shopPath(safe));
 }
 
 /**
@@ -168,6 +175,70 @@ export async function ownerPhoneSlug(sql: Queryable, slug: string, ownerPhone: s
   );
   const next = rows[0]?.slug ?? "";
   return next && !slugHasPhone(next) ? next : "";
+}
+
+/**
+ * The seller's share address. A usable souq_shops.slug is kept, even after a rename.
+ * A missing or phone slug is replaced with a name slug. Call inside a transaction.
+ */
+export async function resolveSellerShareSlug(
+  sql: Queryable,
+  owner: {
+    phone: string;
+    shop_slug?: string | null;
+    shopName?: unknown;
+    displayName?: unknown;
+    username?: unknown;
+  },
+) {
+  const phone = String(owner.phone ?? "").trim();
+  if (!phone) throw new Error("unsafe shop slug");
+  const shops = await sql.query<{ slug: string; name: string | null }>(
+    `select slug, name from souq_shops where owner_phone = $1 limit 1`,
+    [phone],
+  );
+  const row = shops[0];
+  const kept = usableShopSlug(row?.slug);
+  if (kept) {
+    if (owner.shop_slug !== kept) {
+      await sql.query(`update souq_accounts set shop_slug = $1, updated_at = now() where phone = $2`, [kept, phone]);
+    }
+    return kept;
+  }
+  const accountUsable = usableShopSlug(owner.shop_slug);
+  if (accountUsable) {
+    const clash = await sql.query<{ hit: number }>(
+      `select 1 as hit from souq_shops where slug = $1 and owner_phone <> $2 limit 1`,
+      [accountUsable, phone],
+    );
+    if (!clash[0]) {
+      if (row?.slug && row.slug !== accountUsable) {
+        await renameShopSlug(sql, row.slug, accountUsable, phone);
+      } else if (!row) {
+        const name = String(owner.shopName || owner.displayName || owner.username || accountUsable);
+        await sql.query(
+          `insert into souq_shops (slug, owner_phone, name, publishable, name_hold) values ($1, $2, $3, false, false)`,
+          [accountUsable, phone, name],
+        );
+        await sql.query(`update souq_accounts set shop_slug = $1, updated_at = now() where phone = $2`, [accountUsable, phone]);
+      }
+      return accountUsable;
+    }
+  }
+  const next = await assignShopSlug(sql, [row?.name, owner.shopName, owner.displayName, owner.username]);
+  if (!next || slugHasPhone(next)) throw new Error("unsafe shop slug");
+  if (row?.slug && row.slug !== next) {
+    await renameShopSlug(sql, row.slug, next, phone);
+  } else if (!row) {
+    const name = String(owner.shopName || owner.displayName || owner.username || next);
+    await sql.query(
+      `insert into souq_shops (slug, owner_phone, name, publishable, name_hold) values ($1, $2, $3, false, false)`,
+      [next, phone, name],
+    );
+    await sql.query(`insert into souq_views (shop_slug) values ($1) on conflict (shop_slug) do nothing`, [next]);
+    await sql.query(`update souq_accounts set shop_slug = $1, updated_at = now() where phone = $2`, [next, phone]);
+  }
+  return next;
 }
 
 /**

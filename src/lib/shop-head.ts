@@ -11,6 +11,7 @@ import {
   publicText,
   shareMeta,
   shopPath,
+  slugHasPhone,
   storeJsonLd,
 } from "@/lib/site";
 
@@ -26,11 +27,12 @@ export function shopHead(shop: Shop, lang: "en" | "ar", indexable: boolean, item
       ? shop.bioAr || shop.bio
       : shop.bio;
   const description = clip(publicText(raw || (ar ? TAGLINE_AR : TAGLINE_EN)), 160);
+  const phoneSlug = slugHasPhone(shop.slug);
   const path = shopPath(shop.slug, item?.id);
-  const canonical = canonicalUrl(path, lang);
+  const canonical = phoneSlug ? "" : canonicalUrl(path, lang);
   const image = item?.images?.[0] || shop.cover || shop.avatar || DUCK_LOGO;
   const priced = item && hasFixedPrice(item) ? item : undefined;
-  const json = indexable
+  const json = indexable && !phoneSlug
     ? [
         {
           "script:ld+json": storeJsonLd({
@@ -62,12 +64,12 @@ export function shopHead(shop: Shop, lang: "en" | "ar", indexable: boolean, item
     meta: [
       { title },
       { name: "description", content: description },
-      { name: "robots", content: pageRobots(path, indexable) },
-      ...(indexable ? shareMeta(title, description, canonical, image) : []),
+      { name: "robots", content: pageRobots(path, indexable && !phoneSlug) },
+      ...(indexable && canonical ? shareMeta(title, description, canonical, image) : []),
       ...json,
     ],
     links: [
-      { rel: "canonical" as const, href: canonical },
+      ...(canonical ? [{ rel: "canonical" as const, href: canonical }] : []),
       ...(image
         ? [{ rel: "preload" as const, as: "image" as const, href: image, fetchPriority: "high" as const }]
         : []),

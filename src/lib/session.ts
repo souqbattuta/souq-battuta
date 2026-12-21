@@ -301,7 +301,7 @@ function directoryShops(accounts: any): Shop[] {
   for (const account of rows(accounts)) {
     if (account.role !== "seller") continue;
     if (billingPhase(account) === "paused") continue;
-    const slug = slugForSeller(account);
+    const slug = usableShopSlug(account.shopSlug);
     if (!slug || seen.has(slug) || SHOPS.some((shop) => shop.slug === slug)) continue;
     seen.add(slug);
     const products = (account.listings ?? []).filter((item: any) => item.shopSlug === slug || item.shopSlug === account.shopSlug).map((item: any) => publicProduct(item, account.sellerPlan === "premium")).filter((item: any) => Boolean(item));
@@ -1899,7 +1899,7 @@ const useSession = create<any>()(
           if (!res.ok) return res;
           const post = {
             id: res.id,
-            shopSlug: slugForSeller(user),
+            shopSlug: usableShopSlug(user.shopSlug),
             text,
             lang: input.lang === "ar" ? "ar" : "en",
             image: res.thumbUrl || res.imageUrl,
@@ -1976,7 +1976,7 @@ const useSession = create<any>()(
           if (!res.ok) return res;
           const post = {
             id: res.id,
-            shopSlug: slugForSeller(user),
+            shopSlug: usableShopSlug(user.shopSlug),
             text: res.text,
             lang: res.lang,
             image: res.thumbUrl || res.imageUrl,

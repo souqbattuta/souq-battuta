@@ -9,7 +9,7 @@ import { OptImg } from "@/components/opt-img";
 import { useSession } from "@/lib/session";
 import { copy } from "@/lib/i18n";
 import { photoControlName } from "@/lib/photo-label";
-import { absoluteUrl } from "@/lib/site";
+import { shopShareUrl } from "@/lib/shop-slug";
 
 const PEEK_KEY = "souq-peek";
 
@@ -450,11 +450,12 @@ function PeekMenu({ shop, ar, bar = false }: { shop: Shop; ar: boolean; bar?: bo
   }
 
   function shopUrl() {
-    return absoluteUrl(`/shop/${shop.slug}`);
+    return shopShareUrl(shop.slug);
   }
 
   async function copyLink() {
     const url = shopUrl();
+    if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
@@ -553,7 +554,7 @@ function PeekMenu({ shop, ar, bar = false }: { shop: Shop; ar: boolean; bar?: bo
               )}
             </>
           )}
-          {panel === "share" && (
+          {panel === "share" && shopUrl() && (
             <>
               <a
                 role="menuitem"

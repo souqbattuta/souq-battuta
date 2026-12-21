@@ -10,7 +10,7 @@ import { allowDailyCodeSend, resetUnsent, signupUnsent } from "@/lib/otp-limit";
 import { queueOwnedMedia, sweepHelloStorage } from "@/lib/hello-cleanup";
 import { effectivePlan } from "@/lib/hello-archive";
 import { isReservedBrand, usernameKey } from "@/lib/reserved-brand";
-import { assignShopSlug, renameShopSlug } from "@/lib/shop-slug";
+import { assignShopSlug, renameShopSlug, resolveSellerShareSlug, usableShopSlug } from "@/lib/shop-slug";
 import { decideLogin } from "@/lib/login-guard";
 import { slugHasPhone, souqWriteAllowed } from "@/lib/site";
 import { allowPhotoUpload, allowReport, allowReviewWrite, deleteBuyerReview, fileReport, reviewAuthorName, shopAcceptsReviews, writeBuyerReview } from "@/lib/abuse";
@@ -971,6 +971,32 @@ export const getSouqMe = createServerFn({ method: "GET" }).handler(async () => {
   };
 });
 
+export const ensureShopSlug = createServerFn({ method: "POST" }).handler(async () => {
+  const sql = await db();
+  const phone = await sessionPhone(sql);
+  if (!phone) return { ok: false as const, error: "auth" as const };
+  const account = await loadAccount(sql, phone);
+  if (!account || account.role !== "seller") return { ok: false as const, error: "auth" as const };
+  try {
+    const slug = await tx(async (trx) => {
+      const data = account.data ?? {};
+      return resolveSellerShareSlug(trx, {
+        phone,
+        shop_slug: account.shop_slug,
+        shopName: data.shopName,
+        displayName: data.displayName,
+        username: data.username,
+      });
+    });
+    const safe = usableShopSlug(slug);
+    if (!safe) return { ok: false as const, error: "server" as const };
+    return { ok: true as const, slug: safe };
+  } catch (error) {
+    console.error("[souq] shop link failed", error);
+    return { ok: false as const, error: "server" as const };
+  }
+});
+
 export const listSouqAccounts = createServerFn({ method: "GET" }).handler(async () => {
   const sql = await db();
   const phone = await sessionPhone(sql);
@@ -1874,7 +1900,7 @@ export const helloQuota = createServerFn({ method: "GET" }).handler(async () => 
       const live = row.status === "live" && expiresAt > now;
       return {
         id: row.id,
-        shopSlug: row.shop_slug,
+        shopSlug: usableShopSlug(row.shop_slug),
         text: row.text,
         lang: row.lang === "ar" ? "ar" as const : "en" as const,
         image: row.thumb_url || row.image_url || "",
@@ -1939,7 +1965,8 @@ export const listPublicShops = createServerFn({ method: "GET" })
       order by s.created_at desc
       limit ${limit} offset ${cursor}
     `;
-    const slugs = rows.map((row) => row.slug);
+    const visible = rows.filter((row) => !slugHasPhone(row.slug));
+    const slugs = visible.map((row) => row.slug);
     const listings = slugs.length
       ? await sql<{ id: string; shop_slug: string; name: string; price: string | null; image_url: string | null; thumb_url: string | null; images: unknown }>`
           select id, shop_slug, name, price, image_url, thumb_url, images from souq_listings
@@ -1950,7 +1977,7 @@ export const listPublicShops = createServerFn({ method: "GET" })
       : [];
     return {
       ok: true as const,
-      shops: rows.map((row) => {
+      shops: visible.map((row) => {
         const rawWords = Array.isArray(row.keywords)
           ? row.keywords
           : typeof row.keywords === "string"
@@ -2063,7 +2090,7 @@ export const listHello = createServerFn({ method: "GET" })
         )
       order by p.created_at desc
     `;
-    const posts = rows.map((row) => ({
+    const posts = rows.filter((row) => !slugHasPhone(row.shop_slug)).map((row) => ({
       id: row.id,
       shopSlug: row.shop_slug,
       text: row.text,

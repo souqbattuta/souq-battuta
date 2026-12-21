@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PLANS, type PlanId } from "@/lib/data";
-import { slugForSeller, useSession } from "@/lib/session";
+import { usableShopSlug } from "@/lib/shop-slug";
+import { useSession } from "@/lib/session";
 import { campaignStanding, countCodeUses } from "@/lib/seller-campaign";
 import { Shell } from "@/components/site-header";
 import { HelloDesk } from "@/components/hello-board";
@@ -206,13 +207,18 @@ function DeskPage() {
           <ul className="mt-6 divide-y divide-line rounded-xl border border-line bg-white">
             {sellers.length === 0 && <li className="p-4 text-sm text-mute">{ar ? "ما في دكاكين." : "No stalls yet."}</li>}
             {sellers.map((seller) => {
-              const slug = slugForSeller(seller);
+              const slug = usableShopSlug(seller.shopSlug);
               const used = seller.sellerCode ? countCodeUses(accounts, seller.sellerCode) : 0;
               const standing = campaignStanding(used);
+              const label = seller.displayName || seller.username;
               return (
                 <li key={seller.phone} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                   <span className="min-w-0">
-                    <Link to="/shop/$slug" params={{ slug }} className="font-semibold underline">{seller.displayName || seller.username}</Link>
+                    {slug ? (
+                      <Link to="/shop/$slug" params={{ slug }} className="font-semibold underline">{label}</Link>
+                    ) : (
+                      <b className="font-semibold">{label}</b>
+                    )}
                     <span className="mt-1 block text-sm text-mute">
                       {PLANS[seller.sellerPlan ?? "free"].name} · {daysLeft(seller.planEnds)} {ar ? "يوم" : "days"} · {seller.sellerCode || (ar ? "بدون رمز" : "No code")} · {used} {ar ? "مستخدم" : "used"}
                       {standing.next ? ` · ${standing.left} ${ar ? "للجاي" : "to next"}` : ""}

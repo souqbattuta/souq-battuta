@@ -460,6 +460,24 @@ body.picker-open .buyer-tabs{display:none}
   .phone-avatar-menu a,.phone-avatar-menu button{min-height:44px}
 }
 
+.shop-share-url{
+  margin-top:.75rem;
+  padding:.7rem .75rem;
+  border:1px solid #e4d3b4;
+  border-radius:.5rem;
+  background:#fffaf2;
+  color:#1c305c;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+  direction:ltr;
+  text-align:left;
+  font-size:.95rem;
+  line-height:1.4;
+  min-height:44px;
+}
+.shop-share-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}
+.shop-share-actions button{min-height:44px;flex:1 1 8rem;max-width:11rem}
+
 
 
 

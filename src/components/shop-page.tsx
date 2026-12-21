@@ -16,7 +16,7 @@ import { shopTopItems } from "@/lib/souq-sync";
 import { photoControlName } from "@/lib/photo-label";
 import { Shell } from "@/components/site-header";
 import { usePageLang } from "@/lib/page-lang";
-import { absoluteUrl } from "@/lib/site";
+import { shopShareUrl } from "@/lib/shop-slug";
 
 function optionNote(option: { reason?: "unavailable" | "stock" | "sold"; back?: string }, ar: boolean) {
   const reason = { unavailable: ["Unavailable", "غير متاح"], stock: ["Out of stock", "نفدت الكمية"], sold: ["Sold out", "تم البيع"] }[option.reason ?? "sold"];
@@ -103,7 +103,7 @@ function FlagIcon() {
 const actionBtn = "inline-flex h-11 items-center gap-1.5 rounded-md border border-sand-dark bg-sand px-3 text-sm text-ink";
 
 function publicShopUrl(slug: string) {
-  return absoluteUrl(`/shop/${slug}`);
+  return shopShareUrl(slug);
 }
 
 function WhatsAppMark() {
@@ -136,6 +136,7 @@ function ShareStall({ title, slug, label, copiedLabel }: { title: string; slug: 
 
   async function copyLink() {
     const url = publicShopUrl(slug);
+    if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
@@ -160,7 +161,8 @@ function ShareStall({ title, slug, label, copiedLabel }: { title: string; slug: 
     }, 900);
   }
 
-  const wa = `https://wa.me/?text=${encodeURIComponent(`${title}\n${publicShopUrl(slug)}`)}`;
+  const url = publicShopUrl(slug);
+  const wa = url ? `https://wa.me/?text=${encodeURIComponent(`${title}\n${url}`)}` : "";
 
   return (
     <div className="relative" ref={box}>
@@ -173,7 +175,7 @@ function ShareStall({ title, slug, label, copiedLabel }: { title: string; slug: 
         </svg>
         {label}
       </button>
-      {open && (
+      {open && url && (
         <div className="absolute end-0 z-50 mt-2 w-56 rounded-xl border border-line bg-cream p-2 shadow-md">
           <a
             href={wa}

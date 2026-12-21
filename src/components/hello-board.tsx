@@ -18,6 +18,7 @@ import {
   type HelloPost,
 } from "@/lib/hello";
 import { directoryShops, useSession } from "@/lib/session";
+import { usableShopSlug } from "@/lib/shop-slug";
 import { copy } from "@/lib/i18n";
 import { SquareCrop } from "@/components/photo-frame";
 import { OptImg } from "@/components/opt-img";
@@ -138,6 +139,21 @@ function helloUrl(id: string) {
   const path = `/hello?tab=for-you&post=${encodeURIComponent(id)}`;
   if (typeof window === "undefined") return path;
   return `${window.location.origin}${path}`;
+}
+
+function ShopSlugLink({ slug, className, onClick, children }: { slug: string; className?: string; onClick?: () => void; children: any }) {
+  const safe = usableShopSlug(slug);
+  if (!safe) return <span className={className}>{children}</span>;
+  return (
+    <Link to="/shop/$slug" params={{ slug: safe }} className={className} onClick={onClick}>
+      {children}
+    </Link>
+  );
+}
+
+function shopLinkName(name: string | undefined, slug: string) {
+  if (name) return name;
+  return usableShopSlug(slug);
 }
 
 function SharePost({ id }: { id: string }) {
@@ -511,18 +527,17 @@ function HelloViewer({
       </button>
       <figure>
         <div className="hw-top">
-          <Link
-            to="/shop/$slug"
-            params={{ slug: post.shopSlug }}
+          <ShopSlugLink
+            slug={post.shopSlug}
             onClick={() => {
               if (window.history.state?.helloStory) window.history.replaceState({}, "");
               onClose();
             }}
           >
             <OptImg className="hw-logo" src={shop?.avatar || "/brand/avatars/default-duck.jpg"} alt="" />
-            <b>{shop?.name ?? post.shopSlug}</b>
+            <b>{shopLinkName(shop?.name, post.shopSlug)}</b>
             <small className="hw-ago">{postedAgo(post.at, now, ar)}</small>
-          </Link>
+          </ShopSlugLink>
           <div className="hw-actions">
             {follow && (
               <button type="button" className={follow.following ? "hw-follow is-following" : "hw-follow"} onClick={follow.onFollow}>
@@ -788,10 +803,10 @@ export function HelloFeed({ tab, at, post: postId }: { tab: "for-you" | "recent"
           tagged.map((post) => {
             const shop = shopBySlug(shops, post.shopSlug);
             return (
-              <Link key={post.id} to="/shop/$slug" params={{ slug: post.shopSlug }} className="hw-going">
+              <ShopSlugLink key={post.id} slug={post.shopSlug} className="hw-going">
                 <OptImg src={shop?.avatar || "/brand/avatars/default-duck.jpg"} alt="" />
-                <span>{shop?.name ?? post.shopSlug}</span>
-              </Link>
+                <span>{shopLinkName(shop?.name, post.shopSlug)}</span>
+              </ShopSlugLink>
             );
           })
         )}
@@ -826,11 +841,11 @@ export function HelloFeed({ tab, at, post: postId }: { tab: "for-you" | "recent"
           return (
             <article key={post.id} className="hw-card">
               <div className="hw-top">
-                <Link to="/shop/$slug" params={{ slug: post.shopSlug }}>
+                <ShopSlugLink slug={post.shopSlug}>
                   <OptImg className="hw-logo" src={shop?.avatar || "/brand/avatars/default-duck.jpg"} alt="" />
-                  <b>{shop?.name ?? post.shopSlug}</b>
+                  <b>{shopLinkName(shop?.name, post.shopSlug)}</b>
                   <small className="hw-ago">{postedAgo(post.at, now, ar)}</small>
-                </Link>
+                </ShopSlugLink>
                 <div className="hw-actions">
                   {canFollow && user?.role !== "seller" && (
                     <button type="button" className={following ? "hw-follow is-following" : "hw-follow"} onClick={() => (user ? toggleFollow(post.shopSlug) : navigate({ to: "/sign-in", search: { next: "/hello" } }))}>
@@ -1217,7 +1232,7 @@ export function HelloDesk() {
               <div className="min-w-0 flex-1">
                 <p className="text-sm">{post.text}</p>
                 <p className="text-xs text-mute">
-                  {post.shopSlug} · {post.views} views {post.reported ? "· reported" : ""}
+                  {shopLinkName(undefined, post.shopSlug)} · {post.views} views {post.reported ? "· reported" : ""}
                 </p>
               </div>
               <button type="button" className="text-sm" onClick={() => deskDeleteHello(post.id)}>
