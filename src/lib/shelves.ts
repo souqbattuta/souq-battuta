@@ -255,9 +255,9 @@ export function rankBrowse(
   const follows = new Set(input.follows ?? []);
   const words = (input.words ?? []).map((word) => word.trim()).filter((word) => word.length >= 2);
   const tie = input.tie ?? (() => 0);
-  const buyer = (shop: Shop) => {
+  const rest = (shop: Shop) => {
     if (!personal) return 0;
-    let score = follows.has(shop.slug) ? 1000 : 0;
+    let score = 0;
     if (words.length) {
       const blob = shopText(shop);
       score += words.filter((word) => hasWord(blob, word)).length * 10;
@@ -266,7 +266,10 @@ export function rankBrowse(
     if (typeof shop.rating === "number" && shop.rating > 0) score += shop.rating;
     return score;
   };
-  return [...shops].sort((a, b) => buyer(b) - buyer(a) || planTie(b.plan) - planTie(a.plan) || tie(a.slug) - tie(b.slug));
+  const followed = (shop: Shop) => (personal && follows.has(shop.slug) ? 1 : 0);
+  return [...shops].sort(
+    (a, b) => followed(b) - followed(a) || rest(b) - rest(a) || planTie(b.plan) - planTie(a.plan) || tie(a.slug) - tie(b.slug),
+  );
 }
 
 export function readTieSeed() {

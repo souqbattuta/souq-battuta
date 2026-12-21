@@ -94,7 +94,7 @@ function addField(fields: Field[], text: string, weight: number) {
   if (clean) fields.push({ text: clean, weight });
 }
 
-/** Match quality, then buyer signals, then plan. Empty query matches nothing. */
+/** Followed shops first, then one field per word, then the buyer, then plan. Empty query matches nothing. */
 export function rankSearchHits(hits: Hit[], input: { query: string; follows?: string[]; interestWords?: string[] }) {
   const tokens = queryTokens(input.query);
   if (!tokens.length) return [];
@@ -102,31 +102,30 @@ export function rankSearchHits(hits: Hit[], input: { query: string; follows?: st
   const words = (input.interestWords ?? []).map((word) => word.trim()).filter((word) => word.length >= 2);
   const scored = hits
     .map((hit) => {
-      const matched = new Set<string>();
-      let quality = 0;
-      for (const field of hit.fields) {
-        let n = 0;
-        for (const token of tokens) {
-          if (hasWord(field.text, token)) {
-            n += 1;
-            matched.add(token);
-          }
+      let strength = 0;
+      for (const token of tokens) {
+        let best = 0;
+        let inName = false;
+        for (const field of hit.fields) {
+          if (!hasWord(field.text, token)) continue;
+          if (field.weight > best) best = field.weight;
+          if (field.weight === 8) inName = true;
         }
-        if (n) quality += field.weight * n;
+        if (!best) return null;
+        strength += best + (inName ? 1 : 0);
       }
-      if (matched.size !== tokens.length) return null;
       const blob = hit.fields.map((field) => field.text).join(" ");
-      let buyer = follows.has(hit.slug) ? 1000 : 0;
-      if (words.length) buyer += words.filter((word) => hasWord(blob, word)).length * 10;
-      if (hit.available) buyer += 1;
-      if (hit.rating > 0) buyer += hit.rating;
-      return { hit, quality, buyer };
+      const interest = words.filter((word) => hasWord(blob, word)).length;
+      return { hit, follow: follows.has(hit.slug) ? 1 : 0, strength, interest };
     })
-    .filter((row): row is { hit: Hit; quality: number; buyer: number } => Boolean(row));
+    .filter((row): row is { hit: Hit; follow: number; strength: number; interest: number } => Boolean(row));
   scored.sort(
     (a, b) =>
-      b.quality - a.quality ||
-      b.buyer - a.buyer ||
+      b.follow - a.follow ||
+      b.strength - a.strength ||
+      b.interest - a.interest ||
+      Number(b.hit.available) - Number(a.hit.available) ||
+      b.hit.rating - a.hit.rating ||
       planTie(b.hit.plan) - planTie(a.hit.plan) ||
       a.hit.slug.localeCompare(b.hit.slug),
   );

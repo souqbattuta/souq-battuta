@@ -28,6 +28,7 @@ function placeName(name: string) {
 
 export function NearPanel({ shops, ar, shelf = "near", windowed = false }: { shops: Shop[]; ar: boolean; shelf?: string; windowed?: boolean }) {
   const user = useSession((s) => s.user);
+  const follows = useSession((s) => s.follows) ?? [];
   const addresses = useSession((s) => s.addresses);
   const saved = addresses.filter((item: { lat?: number }) => item.lat != null);
   const [origin, setOrigin] = useState<Pin | null>(null);
@@ -58,7 +59,10 @@ export function NearPanel({ shops, ar, shelf = "near", windowed = false }: { sho
     ready.current = true;
   }, [signedIn, saved]);
 
-  const ranked = useMemo(() => (origin ? nearest(shops, origin) : []), [shops, origin]);
+  const ranked = useMemo(
+    () => (origin ? nearest(shops, origin, user ? follows : []) : []),
+    [shops, origin, user, follows],
+  );
   const distances = Object.fromEntries(ranked.map((item) => [item.shop.slug, item.km]));
 
   function choose(pin: Pin, placeId?: string) {

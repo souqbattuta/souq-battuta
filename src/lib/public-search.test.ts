@@ -5,7 +5,7 @@ import test from "node:test";
 import { foldText } from "./fold-text.ts";
 import { copy } from "./i18n.ts";
 import { compareNear } from "./near.ts";
-import { searchLiveShops } from "./public-search.ts";
+import { rankSearchHits, type PublicShopCard, searchLiveShops } from "./public-search.ts";
 import { hasWord } from "./shelves.ts";
 import { MATCH_SYNONYMS } from "./synonyms.ts";
 
@@ -19,13 +19,96 @@ test("folding strips tatweel and harakat, and knafeh spellings match", () => {
   assert.equal(hasWord("a party on the roof", "art"), false);
   const knafeh = MATCH_SYNONYMS[0];
   assert.ok(knafeh.includes("knafeh") && knafeh.includes("kunafeh") && knafeh.includes("kunafa") && knafeh.includes("konafa"));
+  assert.ok(knafeh.includes("kanafeh") && knafeh.includes("knafe") && knafeh.includes("kunafah") && knafeh.includes("konafah") && knafeh.includes("kenafeh"));
   assert.ok(knafeh.includes("كنافة") && knafeh.includes("كنافه"));
+  assert.equal(hasWord("صينية كنافة", "kanafeh"), true);
+  assert.equal(hasWord("صينية كنافة", "knafe"), true);
+  assert.equal(hasWord("صينية كنافة", "kunafah"), true);
+  assert.equal(hasWord("صينية كنافة", "konafah"), true);
+  assert.equal(hasWord("صينية كنافة", "kenafeh"), true);
+  const kaak = MATCH_SYNONYMS.find((row) => row.includes("kaak"));
+  assert.ok(kaak?.includes("ka3k"));
+  assert.equal(hasWord("fresh kaak", "ka3k"), true);
 });
 
-test("near ties under 0.05 km use plan, and a real gap stays distance first", () => {
+test("near ties under 0.05 km use plan, a real gap stays distance, and a follow comes first", () => {
   assert.ok(compareNear({ km: 1.04, plan: "premium" }, { km: 1, plan: "basic" }) < 0);
   assert.ok(compareNear({ km: 1, plan: "basic" }, { km: 1.2, plan: "premium" }) < 0);
   assert.ok(compareNear({ km: 1, plan: "basic" }, { km: 1.05, plan: "premium" }) < 0);
+  assert.ok(compareNear({ km: 4, plan: "basic", follow: true }, { km: 0.2, plan: "premium" }) < 0);
+  assert.ok(compareNear({ km: 0.2, plan: "premium" }, { km: 4, plan: "basic", follow: true }) > 0);
+});
+
+function searchCard(slug: string, plan: string, name = slug): PublicShopCard {
+  return {
+    slug,
+    name,
+    area: "Amman",
+    plan,
+    category: "food",
+    keywords: [],
+    bio: "",
+    bioAr: "",
+    hasWhatsapp: true,
+    stallOpens: "",
+    stallCloses: "",
+    stallDays: "",
+    stallHours: "",
+    stallForce: "",
+    avatar: "",
+    cover: "",
+    createdAt: 0,
+    products: [],
+  };
+}
+
+test("followed Basic knafeh ranks ahead of a named or stuffed Premium shop", () => {
+  const basic = {
+    slug: "basic-oven",
+    plan: "basic",
+    available: true,
+    rating: 0,
+    fields: [{ text: "كنافة", weight: 6 }],
+    card: searchCard("basic-oven", "basic", "Basic oven"),
+  };
+  const palace = {
+    slug: "knafeh-palace",
+    plan: "premium",
+    available: true,
+    rating: 0,
+    fields: [
+      { text: "Knafeh Palace", weight: 8 },
+      { text: "كنافة", weight: 6 },
+    ],
+    card: searchCard("knafeh-palace", "premium", "Knafeh Palace"),
+  };
+  const stuffed = {
+    slug: "premium-tray",
+    plan: "premium",
+    available: true,
+    rating: 0,
+    fields: [
+      { text: "Premium trays", weight: 8 },
+      { text: "كنافة", weight: 6 },
+      { text: "Knafeh box", weight: 6 },
+      { text: "Knafeh slice", weight: 6 },
+    ],
+    card: searchCard("premium-tray", "premium", "Premium trays"),
+  };
+  const order = (hits: typeof basic[], follows?: string[]) =>
+    rankSearchHits(hits, { query: "knafeh", follows }).map((item) => item.slug);
+  assert.deepEqual(order([palace, basic], ["basic-oven"]), ["basic-oven", "knafeh-palace"]);
+  assert.deepEqual(order([stuffed, basic], ["basic-oven"]), ["basic-oven", "premium-tray"]);
+  const equal = ["basic-oven", "pro-oven", "premium-oven"].map((slug) => ({
+    slug,
+    plan: slug.startsWith("premium") ? "premium" : slug.startsWith("pro") ? "pro" : "basic",
+    available: true,
+    rating: 0,
+    fields: [{ text: "كنافة", weight: 6 }],
+    card: searchCard(slug, slug.startsWith("premium") ? "premium" : slug.startsWith("pro") ? "pro" : "basic"),
+  }));
+  assert.deepEqual(order(equal), ["premium-oven", "pro-oven", "basic-oven"]);
+  assert.equal(JSON.stringify(rankSearchHits([basic], { query: "knafeh" })).includes("+962"), false);
 });
 
 test("Discover calls the server search and does not sort by plan first", () => {
@@ -99,7 +182,7 @@ test("search finds a shop past the first 20, folds knafeh, and ranks the buyer b
   );
   assert.equal(page.some((row) => row.slug === "old-stall"), false);
 
-  for (const word of ["knafeh", "kunafa", "كنافة"]) {
+  for (const word of ["knafeh", "kunafa", "kanafeh", "knafe", "kunafah", "konafah", "kenafeh", "كنافة"]) {
     const found = await searchLiveShops(sql, { query: word });
     assert.ok(found.some((item) => item.slug === "old-stall"), word);
     assert.equal(found[0]?.slug, "premium-oven", word);

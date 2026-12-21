@@ -6,14 +6,14 @@ import { foldText } from "./fold-text.ts";
  * Folded كنافة is كنافه, so both sit on the knafeh row.
  */
 export const MATCH_SYNONYMS: readonly (readonly string[])[] = [
-  ["knafeh", "kunafeh", "kunafa", "konafa", "كنافة", "كنافه"],
+  ["knafeh", "kunafeh", "kunafa", "konafa", "kanafeh", "knafe", "kunafah", "konafah", "kenafeh", "كنافة", "كنافه"],
   ["falafel", "falafil", "فلافل"],
   ["hummus", "houmous", "hummos", "hommos", "حمص"],
   ["shawarma", "shawerma", "shwarma", "شاورما"],
   ["manakish", "manaqeesh", "manakeesh", "مناقيش"],
   ["maqluba", "maklouba", "مقلوبة"],
   ["mansaf", "منسف"],
-  ["kaak", "كعك"],
+  ["kaak", "ka3k", "كعك"],
 ];
 
 const groups = MATCH_SYNONYMS.map((row) => [...new Set(row.map((word) => foldText(word)).filter((word) => word.length >= 2))]);
