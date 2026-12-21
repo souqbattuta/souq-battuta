@@ -164,6 +164,7 @@ export function rankForYou(
     mutedStalls?: string[];
     tieSeed?: number;
     browsedCategories?: string[];
+    photoGate?: boolean;
   },
 ) {
   const words = input.words.map((word) => word.toLowerCase()).filter((word) => word.length >= 2);
@@ -216,7 +217,7 @@ export function rankForYou(
   return [...shops]
     .filter((shop) => {
       if (!shop?.slug || seen.has(shop.slug) || shop.hidden || isDemoShop(shop)) return false;
-      if (!showInForYou(shop)) return false;
+      if (input.photoGate !== false && !showInForYou(shop)) return false;
       if (shopMuted(shop, input.mutedWords, input.mutedStalls)) return false;
       seen.add(shop.slug);
       return true;

@@ -6,7 +6,9 @@ import { newPlacesShelf, rankForYou, shopMuted, useTieSeed } from "@/lib/shelves
 import { copy } from "@/lib/i18n";
 import { Shell } from "@/components/site-header";
 import { CategoryRail, ShopShelf } from "@/components/shop-shelf";
+import { AllDirectory } from "@/components/all-directory";
 import { HelloStrip } from "@/components/hello-board";
+import type { DirectoryRank } from "@/lib/all-directory";
 import { NearPanel } from "@/components/near-panel";
 import { DrawDeck } from "@/components/draw-deck";
 import { OptImg } from "@/components/opt-img";
@@ -50,10 +52,23 @@ function CategoryPage() {
     const by = new Map(catalog.map((shop) => [shop.slug, shop.category]));
     return [...new Set(visited.map((slug) => by.get(slug)).filter((id): id is string => Boolean(id)))];
   }, [catalog, visited]);
-  const liked = useMemo(
-    () => rankForYou(shops, { words, favorites, bookmarks, visited, visits, follows, ordered: orderSlugs, shared, order: algo, referred: user?.referredBy, mutedWords, mutedStalls, tieSeed, browsedCategories }).slice(0, 20),
-    [shops, words, favorites, bookmarks, visited, visits, follows, orderSlugs, shared, algo, user?.referredBy, mutedWords, mutedStalls, tieSeed, browsedCategories],
-  );
+  const rank = useMemo((): DirectoryRank => ({
+    words,
+    favorites,
+    bookmarks,
+    visited,
+    visits,
+    follows,
+    ordered: orderSlugs as string[],
+    shared,
+    order: algo,
+    referred: user?.referredBy,
+    mutedWords,
+    mutedStalls,
+    tieSeed,
+    browsedCategories: browsedCategories as string[],
+  }), [words, favorites, bookmarks, visited, visits, follows, orderSlugs, shared, algo, user?.referredBy, mutedWords, mutedStalls, tieSeed, browsedCategories]);
+  const liked = useMemo(() => rankForYou(shops, rank).slice(0, 20), [shops, rank]);
   const newest = useMemo(() => newPlacesShelf(shops).slice(0, 20), [shops]);
   const asked = useMemo(
     () => shops.filter((shop) => orderScore(shop) > 0).sort((a, b) => orderScore(b) - orderScore(a)),
@@ -72,6 +87,7 @@ function CategoryPage() {
   const name = ar ? cat.ar : cat.en;
   const other = ar ? cat.en : cat.ar;
   const more = { aisle: cat.id };
+  const isAll = cat.id === "all";
 
   return (
     <Shell>
@@ -92,6 +108,10 @@ function CategoryPage() {
           <CategoryRail ar={ar} active={cat.id} />
         </div>
 
+        {isAll ? (
+          <AllDirectory catalog={catalog} ar={ar} rank={rank} />
+        ) : (
+        <>
         <HelloStrip shops={shops} />
 
         <section className="home-section home-shelf" aria-labelledby="cat-for-you">
@@ -177,6 +197,8 @@ function CategoryPage() {
           </div>
           <DrawDeck shops={shops.filter((shop) => !shopMuted(shop, mutedWords, mutedStalls))} ar={ar} />
         </section>
+        </>
+        )}
       </main>
     </Shell>
   );
