@@ -18,6 +18,7 @@ import { deleteConfirmedAccount, releaseOwnedMedia } from "@/lib/account-delete"
 import { buyerReplyHref, readShopOrders, replyLinkForShop, sellerShopSlug } from "@/lib/shop-orders";
 import { encodeShopPhoto, saveShopPhoto } from "@/lib/object-store";
 import { searchLiveShops } from "@/lib/public-search";
+import { cleanStallSocials } from "@/lib/social-links";
 
 const COOKIE = "souq_session";
 const PENDING_SECONDS = 30 * 60;
@@ -83,6 +84,7 @@ const pushSchema = z
     whatsappPhone: z.string().trim().max(20).optional(),
     googleShopping: z.boolean().optional(),
     shopName: z.string().trim().min(2).max(80).optional(),
+    stallSocials: z.array(z.unknown()).max(40).optional(),
   });
 
 type Profile = z.infer<typeof profileSchema>;
@@ -297,6 +299,7 @@ function publicProfile(phone: string, data: Record<string, unknown>, row: { role
     areaLng: typeof data.areaLng === "number" ? data.areaLng : undefined,
     joinedAt: typeof data.joinedAt === "number" ? data.joinedAt : undefined,
     usernameHistory: [],
+    ...(Array.isArray(data.stallSocials) ? { stallSocials: cleanStallSocials(data.stallSocials) } : {}),
   };
 }
 
@@ -1066,6 +1069,10 @@ export const pushSouq = createServerFn({ method: "POST" })
     for (const key of ["stallAvatar", "stallCover"] as const) {
       const value = next[key];
       if (typeof value === "string" && value.startsWith("data:")) delete next[key];
+    }
+    if (Object.prototype.hasOwnProperty.call(parsed.data, "stallSocials")) {
+      if (!PLANS[planIdOf(account.plan)].socials) delete next.stallSocials;
+      else next.stallSocials = cleanStallSocials(parsed.data.stallSocials);
     }
     if (namesReserved(next.username, next.displayName, next.shopName)) return { ok: false as const, error: "reserved" as const };
     const hold = isReservedBrand(account.shop_slug);

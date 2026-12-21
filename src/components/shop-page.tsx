@@ -17,6 +17,7 @@ import { photoControlName } from "@/lib/photo-label";
 import { Shell } from "@/components/site-header";
 import { usePageLang } from "@/lib/page-lang";
 import { shopShareUrl } from "@/lib/shop-slug";
+import { socialHost } from "@/lib/social-links";
 
 function optionNote(option: { reason?: "unavailable" | "stock" | "sold"; back?: string }, ar: boolean) {
   const reason = { unavailable: ["Unavailable", "غير متاح"], stock: ["Out of stock", "نفدت الكمية"], sold: ["Sold out", "تم البيع"] }[option.reason ?? "sold"];
@@ -791,6 +792,25 @@ function PublicStall({ shop, focusId }: { shop: Shop; focusId?: string }) {
           </div>
         )}
         {(shop.bio || shop.bioAr) && <p className="stall-about">“{ar ? shop.bioAr || shop.bio : shop.bio}”</p>}
+        {(shop.socials ?? []).some((item) => item.href.startsWith("https://")) && (
+          <div className="stall-socials">
+            {(shop.socials ?? []).filter((item) => item.href.startsWith("https://")).map((item) => (
+              <a key={`${item.network ?? item.label}-${item.href}`} href={item.href} target="_blank" rel="noopener noreferrer nofollow ugc" className="stall-social">
+                {item.network === "website" ? (
+                  <>
+                    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M3 12h18M12 3c2.5 2.8 3.8 5.8 3.8 9s-1.3 6.2-3.8 9c-2.5-2.8-3.8-5.8-3.8-9s1.3-6.2 3.8-9z" />
+                    </svg>
+                    <span dir="ltr">{socialHost(item.href) || item.label}</span>
+                  </>
+                ) : (
+                  <span>{item.label}</span>
+                )}
+              </a>
+            ))}
+          </div>
+        )}
         {!ui.seller && (
           <button type="button" className={cn("stall-follow", following && "is-on")} onClick={() => guard(() => toggleFollow(shop.slug))}>
             {following ? t.following : t.follow}

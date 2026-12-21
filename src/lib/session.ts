@@ -20,6 +20,7 @@ import { PLANS, SHOPS, SHOP_WHATSAPP, WHATSAPP_REQUIRED, isCategoryId, normalize
 import { checkPromo, PROMO_CODES } from "./promo-codes";
 import { isReservedBrand, usernameKey } from "./reserved-brand";
 import { shopSlugSeed, usableShopSlug } from "./shop-slug";
+import { publicSocialCards } from "./social-links";
 import { clearJoinPending, clearSellerDraft, readJoinPending, saveJoinPending } from "./seller-draft";
 import { campaignStanding, mintSellerCode } from "./seller-campaign";
 const NAME_HOLD_MS = 30 * 24 * 60 * 60 * 1e3;
@@ -36,14 +37,8 @@ function socialVerifyCode(phone: any) {
   return `SB-${body}`;
 }
 function publicSocials(account: any) {
-  if (!account?.sellerPlan || account.sellerPlan === "free") return void 0;
-  const rows = (account.stallSocials ?? []).filter((item: any) => item.verified && item.href.trim());
-  if (!rows.length) return void 0;
-  const labels: Record<string, string> = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", snapchat: "Snapchat", youtube: "YouTube" };
-  return rows.map((item: any) => ({
-    label: labels[item.network],
-    href: item.href.trim()
-  }));
+  if (!account?.sellerPlan || account.sellerPlan === "free") return undefined;
+  return publicSocialCards(account.stallSocials);
 }
 function rows(value: any): any[] {
   return value && typeof value === "object" ? Object.values(value) : [];

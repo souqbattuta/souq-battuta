@@ -1,5 +1,6 @@
-import { isSellerCategory, normalizePlan, type CategoryId, type Product, type Review, type Shop } from "@/lib/data";
+import { isSellerCategory, normalizePlan, PLANS, type CategoryId, type Product, type Review, type Shop } from "@/lib/data";
 import { LIVE_GRACE_MS, LIVE_SQL } from "./live-shop-sql.ts";
+import { publicSocialCards } from "./social-links.ts";
 import { currentSiteUrl, hasFixedPrice, publicText, renderRobots, shopPath, sitemapLocs, slugHasPhone, xmlEscape } from "@/lib/site";
 
 export { renderRobots, sitemapLocs };
@@ -96,6 +97,7 @@ type ShopRow = {
   live: boolean;
   owner_phone: string;
   name_hold: boolean | string | null;
+  stall_socials?: unknown;
 };
 
 function toShop(row: ShopRow, products: Product[], reviews: Review[]): Shop {
@@ -124,6 +126,7 @@ function toShop(row: ShopRow, products: Product[], reviews: Review[]): Shop {
     reviews,
     mode: "inquire",
     km: 0,
+    ...(PLANS[plan].socials ? { socials: publicSocialCards(row.stall_socials) } : {}),
   };
 }
 
@@ -137,6 +140,7 @@ const SHOP_SELECT = `
     a.data->>'stallHours' as stall_hours,
     a.data->>'stallForce' as stall_force,
     a.data->>'contactWhenClosed' as contact_when_closed,
+    a.data->'stallSocials' as stall_socials,
     (a.data->>'whatsappPhone' ~ '^\\+9627[789][0-9]{7}$') as has_wa,
     (${LIVE_SQL}) as live,
     s.name_hold

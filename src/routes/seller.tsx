@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type TouchEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { PLANS, WHATSAPP_REQUIRED, displayPlan, normalizePlan, type ItemChoice, type PlanId } from "@/lib/data";
-import { billingPhase, isShopWhatsapp, slugForSeller, socialVerifyCode, stallNameTaken, useSession, type BuyerOrder, type MailThread, type OptionSet, type SocialNetwork, type StallSocial } from "@/lib/session";
+import { billingPhase, isShopWhatsapp, slugForSeller, stallNameTaken, useSession, type BuyerOrder, type MailThread, type OptionSet, type StallSocial } from "@/lib/session";
 import { isReservedBrand } from "@/lib/reserved-brand";
 import { CAMPAIGN_STEPS, campaignStanding, countCodeUses } from "@/lib/seller-campaign";
 import { buildSellerAlerts } from "@/lib/seller-alerts";
@@ -16,6 +16,7 @@ import { builtInKeywords } from "@/lib/shelves";
 import { confirmWhatsappChange, ensureShopSlug, listShopOrders, orderReplyLink, patchSouqOrder, requestWhatsappChange } from "@/lib/souq-sync";
 import type { ShopOrder, ShopOrderStatus } from "@/lib/shop-orders";
 import { shopShareUrl, usableShopSlug } from "@/lib/shop-slug";
+import { cleanStallSocials, normalizeSocialLink, socialHost, socialRefuseCopy, type SocialNetwork } from "@/lib/social-links";
 import { keepLang } from "@/lib/site";
 
 type DeskTab = "edit" | "analytics" | "orders" | "inbox" | "reviews" | "notes" | "promos" | "hello";
@@ -661,7 +662,6 @@ function SellerDesk() {
               <SocialsBoard
                 ar={ar}
                 open={plan.socials}
-                code={socialVerifyCode(user.phone)}
                 items={account?.stallSocials ?? []}
                 onChange={(stallSocials) => setStall({ stallSocials })}
               />
@@ -1587,7 +1587,7 @@ function orderedListings<T extends { group?: string; name: string }>(items: T[])
   });
 }
 
-const SOCIAL_NETWORKS: { id: SocialNetwork; en: string; ar: string }[] = [
+const SOCIAL_CHOICES: { id: Exclude<SocialNetwork, "website">; en: string; ar: string }[] = [
   { id: "instagram", en: "Instagram", ar: "إنستغرام" },
   { id: "facebook", en: "Facebook", ar: "فيسبوك" },
   { id: "tiktok", en: "TikTok", ar: "تيك توك" },
@@ -1595,171 +1595,71 @@ const SOCIAL_NETWORKS: { id: SocialNetwork; en: string; ar: string }[] = [
   { id: "youtube", en: "YouTube", ar: "يوتيوب" },
 ];
 
-function tidyLink(value: string) {
-  const text = value.trim();
-  if (!text) return "";
-  if (/^https?:\/\//i.test(text)) return text;
-  return `https://${text}`;
-}
-
-function linkMatches(network: SocialNetwork, href: string) {
-  try {
-    const url = new URL(href);
-    const host = url.hostname.replace(/^www\./, "");
-    const hosts: Record<SocialNetwork, string[]> = {
-      instagram: ["instagram.com"],
-      facebook: ["facebook.com", "fb.com", "fb.me"],
-      tiktok: ["tiktok.com"],
-      snapchat: ["snapchat.com"],
-      youtube: ["youtube.com", "youtu.be"],
-    };
-    if (!hosts[network].some((item) => host === item || host.endsWith(`.${item}`))) return false;
-    return url.pathname.replace(/\/+$/, "").length > 1;
-  } catch {
-    return false;
-  }
-}
-
-function wait(ms: number) {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
-function SocialsBoard({ ar, open, code, items, onChange }: { ar: boolean; open: boolean; code: string; items: StallSocial[]; onChange: (next: StallSocial[]) => void }) {
-  const saved = items.filter((item) => item.verified && item.href.trim()).slice(0, 3);
-  const [copied, setCopied] = useState(false);
-  const [network, setNetwork] = useState<SocialNetwork>("instagram");
+function SocialsBoard({ ar, open, items, onChange }: { ar: boolean; open: boolean; items: StallSocial[]; onChange: (next: StallSocial[]) => void }) {
+  const saved = cleanStallSocials(items);
+  const accounts = saved.filter((item) => item.network !== "website");
+  const website = saved.find((item) => item.network === "website");
+  const [network, setNetwork] = useState<Exclude<SocialNetwork, "website">>("instagram");
   const [href, setHref] = useState("");
-  const [ticked, setTicked] = useState(false);
-  const [phase, setPhase] = useState<"idle" | "checking" | "done" | "fail">("idle");
+  const [site, setSite] = useState("");
   const [note, setNote] = useState("");
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-  const steps = ar
-    ? [
-        "انسخ الرمز.",
-        "الصقه في البايو العام. لازم يبين بدون ما حدا يتابعك.",
-        "ارجع هنا، أضف رابط حسابك العام، واضغط تحقق.",
-        "استنى التحقق. بيخلص خلال ثواني. لما يخلص، أضف الحساب.",
-        "بعد ما ينضاف الرابط، تقدر تشيل الرمز من حسابك.",
-      ]
-    : [
-        "Copy the code.",
-        "Paste it in the public bio. It has to be visible without following you.",
-        "Come back here, add the link to your public profile, and click Verify.",
-        "Wait for the verification. It should only take a few seconds. Once it is complete, add the social.",
-        "Once your social media link is added, you can remove the code from your social media.",
-      ];
-  function copyCode() {
-    const input = document.createElement("textarea");
-    input.value = code;
-    input.setAttribute("readonly", "");
-    input.style.position = "fixed";
-    input.style.left = "-9999px";
-    document.body.appendChild(input);
-    input.select();
-    document.execCommand("copy");
-    document.body.removeChild(input);
-    setCopied(true);
-  }
-  function clearCheck() {
-    setPhase("idle");
-    setNote("");
-  }
-  async function verify() {
-    const link = tidyLink(href);
-    if (!ticked || !link || phase === "checking") return;
-    if (!linkMatches(network, link)) {
-      setPhase("fail");
-      setNote(ar ? "هذا الرابط ليس حساباً عاماً على الشبكة اللي اخترتها." : "That link is not a public profile on the network you chose.");
+  const [siteNote, setSiteNote] = useState("");
+  function addAccount(event: FormEvent) {
+    event.preventDefault();
+    if (accounts.length >= 3) return;
+    const result = normalizeSocialLink(network, href);
+    if (!result.ok) {
+      setNote(socialRefuseCopy(result.error, ar));
       return;
     }
-    setHref(link);
-    setPhase("checking");
-    setNote(ar ? "نفتح الحساب العام…" : "Opening the public profile…");
-    await wait(900);
-    if (!alive.current) return;
-    setNote(ar ? `ندوّر على الرمز ${code}…` : `Looking for ${code}…`);
-    await wait(1000);
-    if (!alive.current) return;
-    setNote(ar ? "نتأكد إن الحساب إلك…" : "Confirming this account is yours…");
-    await wait(800);
-    if (!alive.current) return;
-    setPhase("done");
-    setNote(ar ? "تم التحقق. تقدر تضيف الحساب." : "Verified. You can add this account.");
-  }
-  function addAccount() {
-    if (phase !== "done" || saved.length >= 3) return;
-    const link = tidyLink(href);
-    if (saved.some((item) => item.href === link)) {
-      setPhase("fail");
+    if (accounts.some((item) => item.network === network && item.href === result.href)) {
       setNote(ar ? "هذا الحساب مضاف." : "That account is already added.");
       return;
     }
-    onChange([...saved, { network, href: link, verified: true }]);
+    onChange(cleanStallSocials([...accounts, { network, href: result.href }, ...(website ? [website] : [])]));
     setHref("");
-    setTicked(false);
-    setPhase("idle");
-    setNote(ar ? "انضاف. تقدر تشيل الرمز من البايو." : "Added. You can remove the code from that bio.");
+    setNote(ar ? "انضاف" : "Added");
+  }
+  function addWebsite(event: FormEvent) {
+    event.preventDefault();
+    const result = normalizeSocialLink("website", site);
+    if (!result.ok) {
+      setSiteNote(socialRefuseCopy(result.error, ar));
+      return;
+    }
+    onChange(cleanStallSocials([...accounts, { network: "website", href: result.href }]));
+    setSite("");
+    setSiteNote(ar ? "انضاف" : "Added");
   }
   if (!open) {
     return <p className="mt-4 rounded-xl border border-line bg-cream p-4 text-sm text-mute">{ar ? "التواصل يفتح من الأساسي." : "Social media opens on Basic."}</p>;
   }
   return (
     <section className="mt-4 max-w-3xl space-y-4">
-      <div className="rounded-xl border border-line bg-cream p-5">
-        <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-mute">{ar ? "رمز التحقق" : "Verification code"}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <p className="font-display text-4xl tracking-wide text-ink">{code}</p>
-          <button type="button" className="h-10 rounded-md bg-ink px-4 text-sm font-semibold text-cream" onClick={copyCode}>
-            {copied ? (ar ? "تم النسخ" : "Copied") : ar ? "انسخ الرمز" : "Copy code"}
-          </button>
-        </div>
-        <ol className="mt-5 space-y-2">
-          {steps.map((step, index) => (
-            <li key={step} className="flex gap-3 rounded-lg bg-white px-3 py-3 text-sm leading-relaxed ring-1 ring-line">
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-ink text-xs font-semibold text-cream">{index + 1}</span>
-              <span>{step}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      {saved.length > 0 && (
+      {accounts.length > 0 && (
         <ul className="space-y-2">
-          {saved.map((item) => (
-            <li key={item.href} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3">
+          {accounts.map((item) => (
+            <li key={`${item.network}-${item.href}`} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3">
               <span className="min-w-0">
-                <b className="block text-sm">{SOCIAL_NETWORKS.find((entry) => entry.id === item.network)?.[ar ? "ar" : "en"]}</b>
-                <span className="block truncate text-xs text-mute">{item.href}</span>
+                <b className="block text-sm">{SOCIAL_CHOICES.find((entry) => entry.id === item.network)?.[ar ? "ar" : "en"]}</b>
+                <span className="block break-all text-xs text-mute" dir="ltr">{item.href}</span>
               </span>
-              <span className="flex shrink-0 items-center gap-2">
-                <span className="rounded-full bg-ink px-3 py-1 text-xs font-semibold text-cream">{ar ? "موثّق" : "Verified"}</span>
-                <button type="button" className="h-9 rounded-md border border-line px-3 text-xs" onClick={() => onChange(saved.filter((row) => row.href !== item.href))}>{ar ? "احذف" : "Remove"}</button>
-              </span>
+              <button type="button" className="h-11 shrink-0 rounded-md border border-line px-3 text-xs" onClick={() => onChange(cleanStallSocials(saved.filter((row) => !(row.network === item.network && row.href === item.href))))}>{ar ? "احذف" : "Remove"}</button>
             </li>
           ))}
         </ul>
       )}
-
-      {saved.length < 3 && (
-        <form
-          className="rounded-xl border border-line bg-white p-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (phase === "done") addAccount();
-            else void verify();
-          }}
-        >
+      {accounts.length < 3 && (
+        <form className="rounded-xl border border-line bg-white p-5" onSubmit={addAccount}>
           <p className="text-sm font-semibold">{ar ? "أضف حساباً" : "Add an account"}</p>
-          <p className="mt-1 text-xs text-mute">{saved.length} / 3</p>
+          <p className="mt-1 text-xs text-mute">{accounts.length} / 3</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            {SOCIAL_NETWORKS.map((entry) => (
+            {SOCIAL_CHOICES.map((entry) => (
               <button
                 key={entry.id}
                 type="button"
-                disabled={phase === "checking"}
-                className={`h-9 rounded-full border px-3 text-xs font-semibold disabled:opacity-40 ${network === entry.id ? "border-ink bg-ink text-cream" : "border-line"}`}
-                onClick={() => { setNetwork(entry.id); clearCheck(); }}
+                className={`h-11 rounded-full border px-3 text-xs font-semibold ${network === entry.id ? "border-ink bg-ink text-cream" : "border-line"}`}
+                onClick={() => { setNetwork(entry.id); setNote(""); }}
               >
                 {ar ? entry.ar : entry.en}
               </button>
@@ -1769,35 +1669,36 @@ function SocialsBoard({ ar, open, code, items, onChange }: { ar: boolean; open: 
             {ar ? "رابط الحساب العام" : "Public profile link"}
             <input
               value={href}
-              disabled={phase === "checking"}
               placeholder="https://"
-              className="mt-1 h-11 w-full rounded-md border border-line px-3 disabled:opacity-60"
-              onChange={(event) => { setHref(event.target.value); clearCheck(); }}
+              dir="ltr"
+              className="mt-1 h-11 w-full rounded-md border border-line px-3"
+              onChange={(event) => { setHref(event.target.value); setNote(""); }}
             />
           </label>
-          <label className="mt-3 flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={ticked} disabled={phase === "checking"} onChange={(event) => { setTicked(event.target.checked); clearCheck(); }} />
-            <span>{ar ? `الرمز ${code} موجود في البايو العام.` : `The code ${code} is in the public bio.`}</span>
-          </label>
-          {phase === "checking" && (
-            <div className="mt-4" aria-live="polite">
-              <div className="h-1 overflow-hidden rounded-full bg-sand">
-                <div className="h-full w-2/3 animate-pulse rounded-full bg-ink" />
-              </div>
-              <p className="mt-2 text-sm text-ink">{note}</p>
-            </div>
-          )}
-          {phase !== "checking" && note && <p className={`mt-3 text-sm ${phase === "fail" ? "text-red" : "text-ink"}`}>{note}</p>}
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" disabled={!ticked || !href.trim() || phase === "checking" || phase === "done"} className="h-11 rounded-md border border-ink px-4 text-sm font-semibold disabled:opacity-40" onClick={() => void verify()}>
-              {phase === "checking" ? (ar ? "عم نتحقق…" : "Verifying…") : ar ? "تحقق" : "Verify"}
-            </button>
-            <button type="button" disabled={phase !== "done"} className="h-11 rounded-md bg-ink px-4 text-sm font-semibold text-cream disabled:opacity-40" onClick={addAccount}>
-              {ar ? "أضف الحساب" : "Add account"}
-            </button>
-          </div>
+          {note && <p className={`mt-3 text-sm ${note === "Added" || note === "انضاف" ? "text-ink" : "text-red"}`} role="status">{note}</p>}
+          <button type="submit" className="mt-4 h-11 rounded-md bg-ink px-4 text-sm font-semibold text-cream">{ar ? "أضف الحساب" : "Add account"}</button>
         </form>
       )}
+      <form className="rounded-xl border border-line bg-white p-5" onSubmit={addWebsite}>
+        <label className="block text-sm font-semibold">
+          Website (optional) · الموقع الإلكتروني (اختياري)
+          <input
+            value={site}
+            placeholder="https://"
+            dir="ltr"
+            className="mt-2 h-11 w-full rounded-md border border-line px-3 font-normal"
+            onChange={(event) => { setSite(event.target.value); setSiteNote(""); }}
+          />
+        </label>
+        {website && (
+          <p className="mt-3 flex items-center justify-between gap-3 text-sm">
+            <span dir="ltr" className="min-w-0 break-all">{socialHost(website.href)}</span>
+            <button type="button" className="h-11 shrink-0 rounded-md border border-line px-3 text-xs" onClick={() => onChange(accounts)}>{ar ? "احذف" : "Remove"}</button>
+          </p>
+        )}
+        {siteNote && <p className={`mt-3 text-sm ${siteNote === "Added" || siteNote === "انضاف" ? "text-ink" : "text-red"}`} role="status">{siteNote}</p>}
+        <button type="submit" className="mt-4 h-11 rounded-md bg-ink px-4 text-sm font-semibold text-cream">{ar ? "أضف الموقع" : "Add website"}</button>
+      </form>
     </section>
   );
 }

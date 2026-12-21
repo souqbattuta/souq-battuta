@@ -102,7 +102,7 @@ export type Shop = {
   custom?: { en: string; ar: string };
   rating?: number;
   reviewCount?: number;
-  socials?: { label: string; href: string }[];
+  socials?: { label: string; href: string; network?: "instagram" | "facebook" | "tiktok" | "snapchat" | "youtube" | "website" }[];
   delivery?: { amman: string; outside: string; intl?: string };
   /** delivery, pickup, or both. Buyer picks on Order now. */
   handoff?: "delivery" | "pickup" | "both";

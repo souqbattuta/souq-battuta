@@ -478,6 +478,10 @@ body.picker-open .buyer-tabs{display:none}
 .shop-share-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}
 .shop-share-actions button{min-height:44px;flex:1 1 8rem;max-width:11rem}
 
+.stall-socials{display:flex;flex-wrap:wrap;gap:.5rem;margin:14px 22px 0}
+.stall-social{min-height:44px;max-width:100%;display:inline-flex;align-items:center;gap:.4rem;padding:0 .75rem;border:1px solid #e4d3b4;border-radius:999px;background:#fffaf2;color:#1c305c;font-size:.85rem;font-weight:700;overflow-wrap:anywhere;word-break:break-word;text-decoration:none}
+.stall-social svg{flex:0 0 auto}
+
 
 
 
