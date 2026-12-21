@@ -13,7 +13,7 @@ import { HelloComposer } from "@/components/hello-board";
 import { OptImg } from "@/components/opt-img";
 import { PaymentDialog, type PaymentChoice } from "@/components/payment-dialog";
 import { builtInKeywords } from "@/lib/shelves";
-import { confirmWhatsappChange, ensureShopSlug, listShopOrders, orderReplyLink, patchSouqOrder, requestWhatsappChange } from "@/lib/souq-sync";
+import { confirmWhatsappChange, ensureShopSlug, getSouqMe, listShopOrders, orderReplyLink, patchSouqOrder, redeemPlanCode, requestWhatsappChange } from "@/lib/souq-sync";
 import type { ShopOrder, ShopOrderStatus } from "@/lib/shop-orders";
 import { shopShareUrl, usableShopSlug } from "@/lib/shop-slug";
 import { cleanStallSocials, normalizeSocialLink, socialHost, socialRefuseCopy, type SocialNetwork } from "@/lib/social-links";
@@ -1395,7 +1395,6 @@ function hideCopy(reason: "unavailable" | "stock" | "sold", lang: "en" | "ar") {
 }
 
 function UpgradeCode({ ar }: { ar: boolean }) {
-  const redeemPlanCode = useSession((s) => s.redeemPlanCode);
   const [code, setCode] = useState("");
   const [note, setNote] = useState("");
   const [bad, setBad] = useState(false);
@@ -1404,21 +1403,44 @@ function UpgradeCode({ ar }: { ar: boolean }) {
       className="mt-4 border-t border-line pt-4"
       onSubmit={(event) => {
         event.preventDefault();
-        const result = redeemPlanCode(code);
-        if (!result.ok) {
-          setBad(true);
-          setNote(result.error === "full" ? (ar ? "هذا الرمز خلص." : "That code is used up.") : result.error === "expired" ? (ar ? "هذا الرمز منتهي." : "That code has expired.") : ar ? "الرمز غير صحيح." : "That code is not valid.");
-          return;
-        }
-        setBad(false);
-        setCode("");
-        setNote(ar ? "تم تطبيق الرمز. خطتك تحديثت." : "Code applied. Your plan is updated.");
+        void (async () => {
+          const result = await redeemPlanCode({ data: { code } });
+          if (!result.ok) {
+            setBad(true);
+            const higher = "Your plan is already higher than this code. · خطتك أعلى من هذا الرمز.";
+            setNote(
+              result.error === "rate"
+                ? ar ? "محاولات كثيرة، جرّب لاحقاً." : "Too many tries. Try again later."
+                : result.error === "full"
+                  ? ar ? "هذا الرمز خلص." : "That code is used up."
+                  : result.error === "used"
+                    ? ar ? "هذا الرمز مستخدم." : "That code was already used."
+                    : result.error === "expired"
+                      ? ar ? "هذا الرمز منتهي." : "That code has expired."
+                      : result.error === "higher"
+                        ? higher
+                        : ar ? "الرمز غير صحيح." : "That code is not valid.",
+            );
+            return;
+          }
+          const me = await getSouqMe();
+          if (me.ok && me.account) {
+            const phone = me.account.phone;
+            useSession.setState((state) => ({
+              user: state.user ? { ...state.user, ...me.account, displayName: me.account.shopName || me.account.displayName || state.user.displayName } : state.user,
+              accounts: phone ? { ...state.accounts, [phone]: { ...(state.accounts[phone] ?? {}), ...me.account } } : state.accounts,
+            }));
+          }
+          setBad(false);
+          setCode("");
+          setNote(ar ? "تم تطبيق الرمز. خطتك تحديثت." : "Code applied. Your plan is updated.");
+        })();
       }}
     >
       <p className="text-sm font-semibold">{ar ? "رقّي الخطة برمز" : "Upgrade with a code"}</p>
       <p className="mt-1 text-xs text-mute">{ar ? "الصق رمز سوق بطوطة. الخطة تتغير حسب الرمز." : "Paste a Souq Battuta code. The plan changes to the one on the code."}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <input value={code} onChange={(event) => setCode(event.target.value)} placeholder="TEST-BASIC" className="h-11 min-w-48 flex-1 rounded-md border border-line bg-white px-3" />
+        <input value={code} onChange={(event) => setCode(event.target.value)} placeholder="PRO-XXXX-XXXX-XXXX-XXXX" dir="ltr" className="h-11 min-w-0 flex-1 rounded-md border border-line bg-white px-3" />
         <button type="submit" className="h-11 rounded-md bg-ink px-4 text-sm font-semibold text-cream">{ar ? "طبّق الرمز" : "Apply code"}</button>
       </div>
       {note && <p className={`mt-2 text-sm ${bad ? "text-red" : "text-ink"}`}>{note}</p>}

@@ -20,6 +20,7 @@ type Report = {
 
 function AdminPage() {
   const [rows, setRows] = useState<Report[]>([]);
+  const [gift, setGift] = useState<{ total: number; used: number; unused: number; expired: number } | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
 
@@ -31,6 +32,7 @@ function AdminPage() {
     }
     setError("");
     setRows(res.reports as Report[]);
+    if ("gift" in res && res.gift) setGift(res.gift);
   }
 
   useEffect(() => {
@@ -70,6 +72,27 @@ function AdminPage() {
           ))}
           {rows.length === 0 && !error && <li className="text-sm text-mute">No reports yet.</li>}
         </ul>
+        {gift && (
+          <section className="mt-8">
+            <h2 className="font-display text-2xl">Gift codes</h2>
+            <p className="mt-1 text-sm text-mute">gift-2026-11</p>
+            <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(
+                [
+                  ["Total", gift.total],
+                  ["Used", gift.used],
+                  ["Unused", gift.unused],
+                  ["Expired", gift.expired],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label} className="rounded-xl border border-line bg-cream p-3">
+                  <dt className="text-xs text-mute">{label}</dt>
+                  <dd className="font-display text-2xl">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
       </main>
     </Shell>
   );

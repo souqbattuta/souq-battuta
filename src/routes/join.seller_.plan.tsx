@@ -5,6 +5,7 @@ import { useSession } from "@/lib/session";
 import { copy } from "@/lib/i18n";
 import { readSellerDraft, saveSellerDraft, type SellerDraft } from "@/lib/seller-draft";
 import { checkPromo, type PromoCode } from "@/lib/promo-codes";
+import { redeemPlanCode } from "@/lib/souq-sync";
 import { Shell } from "@/components/site-header";
 import { PlanBadge } from "@/components/plan-stamp";
 import { PaymentDialog, type PaymentChoice } from "@/components/payment-dialog";
@@ -118,22 +119,52 @@ function SellerPlanPage() {
     void navigate({ to: "/otp" });
   }
 
-  function applyCode() {
+  async function applyCode() {
     setPromoError("");
     const result = checkPromo(code, redemptions ?? [], Date.now(), promos);
-    if (!result.ok) {
+    if (result.ok) {
+      setPromo(result.promo);
+      setPlan(result.promo.plan);
+      return;
+    }
+    if (result.error === "expired" || result.error === "full") {
       setPromo(null);
       setPromoError(
         result.error === "expired"
           ? ar ? "هذا الرمز انتهى." : "This code has expired."
-          : result.error === "full"
-            ? ar ? "هذا الرمز استُخدم بالكامل." : "This code has been fully used."
-            : ar ? "الرمز غير صحيح." : "That code is not valid.",
+          : ar ? "هذا الرمز استُخدم بالكامل." : "This code has been fully used.",
       );
       return;
     }
-    setPromo(result.promo);
-    setPlan(result.promo.plan);
+    const remote = await redeemPlanCode({ data: { code } });
+    if (!remote.ok || !("pending" in remote) || !remote.pending) {
+      setPromo(null);
+      const higher = "Your plan is already higher than this code. · خطتك أعلى من هذا الرمز.";
+      setPromoError(
+        !remote.ok && remote.error === "rate"
+          ? ar ? "محاولات كثيرة، جرّب لاحقاً." : "Too many tries. Try again later."
+          : !remote.ok && remote.error === "used"
+            ? ar ? "هذا الرمز مستخدم." : "That code was already used."
+            : !remote.ok && remote.error === "expired"
+              ? ar ? "هذا الرمز منتهي." : "That code has expired."
+              : !remote.ok && remote.error === "higher"
+                ? higher
+                : !remote.ok && remote.error === "auth"
+                  ? ar ? "ابدأ من الخطوة الأولى." : "Start from step one."
+                  : ar ? "الرمز غير صحيح." : "That code is not valid.",
+      );
+      return;
+    }
+    const plan = remote.plan === "premium" || remote.plan === "pro" || remote.plan === "basic" || remote.plan === "free" ? remote.plan : "pro";
+    setPromo({
+      code: code.trim(),
+      plan,
+      months: remote.months,
+      maxUses: 1,
+      note: plan === "premium" ? `Premium for ${remote.months} month` : `Pro for ${remote.months} month`,
+      noteAr: plan === "premium" ? "مميز لشهر واحد" : "برو لشهر واحد",
+    });
+    setPlan(plan);
   }
 
   function continuePlan() {
@@ -240,7 +271,7 @@ function SellerPlanPage() {
             />
             <button
               type="button"
-              onClick={applyCode}
+              onClick={() => void applyCode()}
               className="h-11 rounded-md border border-ink px-4 text-sm font-semibold hover:bg-ink hover:text-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
             >
               {ar ? "تطبيق" : "Apply"}

@@ -474,6 +474,55 @@ export const setSouqSignupPlan = createServerFn({ method: "POST" })
     return { ok: true as const };
   });
 
+export const redeemPlanCode = createServerFn({ method: "POST" })
+  .validator(z.object({ code: z.string().trim().min(1).max(80) }))
+  .handler(async ({ data }) => {
+    const s = await kit();
+    const sql = await db();
+    const ip = clientIp(s);
+    let phone = await sessionPhone(sql);
+    let mode: "" | "seller" | "pending" = "";
+    if (phone) {
+      const account = await loadAccount(sql, phone);
+      if (!account || account.role !== "seller") return { ok: false as const, error: "auth" as const };
+      mode = "seller";
+    } else {
+      let cookie: string | undefined;
+      try {
+        cookie = s.getCookie(PENDING_COOKIE);
+      } catch {
+        cookie = undefined;
+      }
+      if (cookie && cookie.length >= 20) {
+        const hash = await pendingDigest(cookie);
+        const pending = await sql<{ phone: string }>`
+          select phone from souq_pending where token_hash = ${hash} and expires_at > now() limit 1
+        `;
+        if (pending[0]) {
+          phone = pending[0].phone;
+          mode = "pending";
+        }
+      }
+    }
+    if (!phone || !mode) return { ok: false as const, error: "auth" as const };
+    const { noteGiftHit, previewPlanCode, redeemForSeller } = await import("@/lib/gift-codes");
+    if (!(await noteGiftHit(sql, `ip:gift:${ip}`, 30, 3600))) return { ok: false as const, error: "rate" as const };
+    if (!(await noteGiftHit(sql, `phone:gift:${phone}`, 10, 3600))) return { ok: false as const, error: "rate" as const };
+    if (mode === "pending") {
+      const preview = await previewPlanCode(sql, data.code);
+      if (!preview.ok) return { ok: false as const, error: preview.error };
+      return { ok: true as const, pending: true as const, plan: preview.plan, months: preview.months };
+    }
+    try {
+      const saved = await tx((trx) => redeemForSeller(trx, phone, data.code));
+      if (!saved.ok) return { ok: false as const, error: saved.error };
+      return { ok: true as const, pending: false as const, plan: saved.plan, planEnds: saved.planEnds };
+    } catch {
+      console.error("[souq] plan code failed");
+      return { ok: false as const, error: "invalid" as const };
+    }
+  });
+
 export const sendSouqOtp = createServerFn({ method: "POST" })
   .validator(z.object({ phone: z.string().trim().min(8).max(20) }))
   .handler(async ({ data: raw }) => {
@@ -578,6 +627,7 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
     let pendingPlan: string | undefined;
     let billingPeriod: string | undefined;
     let promoTyped = "";
+    let promoKind: "" | "official" | "gift" = "";
     let wantsTrial = false;
     if (role === "seller") {
       const chosen = profile.pendingPlan || profile.plan;
@@ -588,7 +638,13 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
       paymentStatus = "active";
       billingPeriod = profile.billingPeriod === "yearly" ? "yearly" : "monthly";
       if (profile.promoCode) {
-        if (!officialPromo(profile.promoCode)) return { ok: false as const, error: "promo" as const };
+        if (officialPromo(profile.promoCode)) promoKind = "official";
+        else {
+          const { previewPlanCode } = await import("@/lib/gift-codes");
+          const preview = await previewPlanCode(sql, profile.promoCode);
+          if (!preview.ok || preview.kind !== "gift") return { ok: false as const, error: "promo" as const };
+          promoKind = "gift";
+        }
         promoTyped = profile.promoCode;
       } else if (paid && profile.paymentStatus === "pending") {
         pendingPlan = chosen;
@@ -641,10 +697,22 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
             throw err;
           }
         }
-        if (promoTyped) {
+        if (promoKind === "official" && promoTyped) {
           const granted = await claimPromoUse(trx, data.phone, promoTyped);
           plan = granted.plan;
           planEnds = Date.now() + granted.months * 30 * 86400000;
+          safe.planEnds = planEnds;
+        } else if (promoKind === "gift" && promoTyped) {
+          const { redeemGiftCode } = await import("@/lib/gift-codes");
+          const granted = await redeemGiftCode(trx, data.phone, promoTyped, existing
+            ? {
+                plan: existing.plan,
+                ends: typeof existing.data?.planEnds === "number" ? existing.data.planEnds : 0,
+                data: existing.data ?? {},
+              }
+            : null);
+          plan = granted.plan;
+          planEnds = granted.planEnds;
           safe.planEnds = planEnds;
         }
         if (role === "seller") {
@@ -702,6 +770,13 @@ export const verifySouqOtp = createServerFn({ method: "POST" })
         }
       });
     } catch (error) {
+      const giftReason = error && typeof error === "object" && (error as { name?: string }).name === "GiftRefuse"
+        ? (error as { reason?: string }).reason
+        : undefined;
+      if (giftReason === "used") return { ok: false as const, error: "promo" as const, message: "used" as const };
+      if (giftReason === "expired") return { ok: false as const, error: "promo" as const, message: "expired" as const };
+      if (giftReason === "higher") return { ok: false as const, error: "promo" as const, message: "higher" as const };
+      if (giftReason) return { ok: false as const, error: "promo" as const };
       const promoError = error instanceof PromoRefuse ? error : error instanceof Error && (error as Error & { code?: string }).code === "promo" ? error : null;
       if (promoError) {
         const reason = promoError instanceof PromoRefuse ? promoError.reason : (promoError as { reason?: string }).reason;
@@ -2186,7 +2261,9 @@ export const adminReports = createServerFn({ method: "GET" }).handler(async () =
     order by r.created_at desc
     limit 100
   `;
-  return { ok: true as const, reports: rows };
+  const { giftBatchCounts } = await import("@/lib/gift-codes");
+  const gift = await giftBatchCounts(sql);
+  return { ok: true as const, reports: rows, gift };
 });
 
 export const adminModerate = createServerFn({ method: "POST" })

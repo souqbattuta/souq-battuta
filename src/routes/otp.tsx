@@ -44,7 +44,10 @@ function OtpPage() {
     setLoading(false);
     if (!res.ok) {
       const promoFull = res.error === "promo" && "message" in res && res.message === "full";
-      setError(res.error === "expired" ? t.otpExpired : res.error === "attempts" ? t.otpAttempts : promoFull ? (ar ? "هذا الرمز استُخدم بالكامل." : "This code has been fully used.") : res.error === "promo" ? (ar ? "الرمز الترويجي لم يعد صالحاً." : "That promotional code is no longer valid.") : res.error === "trial" ? (ar ? "هذا الرقم استخدم التجربة المجانية. اختر خطة مدفوعة لفتح الدكان." : "This phone number has already used its free trial. Choose a paid plan to open your shop.") : t.badOtp);
+      const promoUsed = res.error === "promo" && "message" in res && res.message === "used";
+      const promoExpired = res.error === "promo" && "message" in res && res.message === "expired";
+      const promoHigher = res.error === "promo" && "message" in res && res.message === "higher";
+      setError(res.error === "expired" ? t.otpExpired : res.error === "attempts" ? t.otpAttempts : promoFull ? (ar ? "هذا الرمز استُخدم بالكامل." : "This code has been fully used.") : promoUsed ? (ar ? "هذا الرمز مستخدم." : "That code was already used.") : promoExpired ? (ar ? "هذا الرمز منتهي." : "That code has expired.") : promoHigher ? "Your plan is already higher than this code. · خطتك أعلى من هذا الرمز." : res.error === "promo" ? (ar ? "الرمز الترويجي لم يعد صالحاً." : "That promotional code is no longer valid.") : res.error === "trial" ? (ar ? "هذا الرقم استخدم التجربة المجانية. اختر خطة مدفوعة لفتح الدكان." : "This phone number has already used its free trial. Choose a paid plan to open your shop.") : t.badOtp);
       return;
     }
     void navigate({ to: "/welcome" });

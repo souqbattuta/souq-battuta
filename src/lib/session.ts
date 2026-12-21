@@ -17,7 +17,7 @@ import { claimSouq, deleteHelloPost, deleteMyPlace, deleteSouqListing, deleteSou
 import { deviceMarkKey, mergeDeviceSession, persistedSession, scrubStoredSession, wipeDeviceLeftovers } from "./device-session";
 import { freePhotoQuota, offloadImages } from "./image-store";
 import { PLANS, SHOPS, SHOP_WHATSAPP, WHATSAPP_REQUIRED, isCategoryId, normalizePlan, type CategoryId, type PlanId, type Shop } from "./data";
-import { checkPromo, PROMO_CODES } from "./promo-codes";
+import { PROMO_CODES } from "./promo-codes";
 import { isReservedBrand, usernameKey } from "./reserved-brand";
 import { shopSlugSeed, usableShopSlug } from "./shop-slug";
 import { publicSocialCards } from "./social-links";
@@ -2160,23 +2160,7 @@ const useSession = create<any>()(
         });
         return slug;
       },
-      redeemPlanCode: (code: any) => {
-        const user = get().user;
-        if (!user || user.role !== "seller") return { ok: false, error: "auth" };
-        const result = checkPromo(code, get().promoRedemptions ?? [], Date.now(), get().promoCodes);
-        if (!result.ok) return { ok: false, error: result.error };
-        const now = Date.now();
-        const planEnds = Math.max(user.planEnds ?? get().accounts[user.phone]?.planEnds ?? 0, now) + result.promo.months * 30 * 864e5;
-        const prev = get().accounts[user.phone];
-        const shopSlug = user.shopSlug || prev?.shopSlug || slugForSeller(user);
-        const sellerCode = prev?.sellerCode || mintSellerCode(rows(get().accounts).map((item) => item.sellerCode));
-        set({
-          user: { ...user, sellerPlan: result.promo.plan, planEnds, shopSlug, sellerCode, role: "seller" },
-          accounts: prev ? { ...get().accounts, [user.phone]: { ...prev, sellerPlan: result.promo.plan, planEnds, shopSlug, sellerCode, role: "seller" } } : get().accounts,
-          promoRedemptions: [...get().promoRedemptions ?? [], { code: result.promo.code, phone: user.phone, plan: result.promo.plan, months: result.promo.months, at: now, endsAt: planEnds }]
-        });
-        return { ok: true };
-      },
+      redeemPlanCode: () => ({ ok: false, error: "server" }),
       notePayment: (patch: any) => set((s: any) => {
         if (!s.user) return {};
         const prev = s.accounts[s.user.phone] ?? { phone: s.user.phone };
